@@ -17,7 +17,7 @@ const BANNER_DURATION_MS = 3200;
 const POLL_INTERVAL_MS = 2000;
 const MAX_BACKOFF_MS = 15000;
 
-const params = parseOverlayParams(window.location.search, window.location.pathname, window.location.origin);
+const params = parseOverlayParams(window.location);
 const guard = createOverlayStateGuard();
 
 // DOM references

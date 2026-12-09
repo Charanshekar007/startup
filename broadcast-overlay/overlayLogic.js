@@ -320,8 +320,38 @@ export function createOverlayStateGuard() {
 
 /**
  * Parse overlay query parameters and path (/overlay/:matchId).
+ * Accepts either a URL string / Location-like object ({ search, pathname, origin })
+ * or positional arguments (searchStr, pathnameStr, originStr).
  */
-export function parseOverlayParams(searchStr = '', pathnameStr = '', originStr = '') {
+export function parseOverlayParams(urlOrLocation = '', pathnameArg = '', originArg = '') {
+  let searchStr = '';
+  let pathnameStr = '';
+  let originStr = '';
+
+  if (urlOrLocation && typeof urlOrLocation === 'object') {
+    searchStr = urlOrLocation.search || '';
+    pathnameStr = urlOrLocation.pathname || '';
+    originStr = urlOrLocation.origin || '';
+  } else if (typeof urlOrLocation === 'string' && /^(https?:)?\/\//i.test(urlOrLocation)) {
+    const parsedUrl = new URL(urlOrLocation);
+    searchStr = parsedUrl.search || '';
+    pathnameStr = parsedUrl.pathname || '';
+    originStr = parsedUrl.origin || '';
+  } else if (
+    typeof urlOrLocation === 'string' &&
+    urlOrLocation.startsWith('/') &&
+    !pathnameArg
+  ) {
+    const parsedUrl = new URL(urlOrLocation, originArg || 'http://localhost');
+    searchStr = parsedUrl.search || '';
+    pathnameStr = parsedUrl.pathname || '';
+    originStr = originArg || '';
+  } else {
+    searchStr = String(urlOrLocation || '');
+    pathnameStr = String(pathnameArg || '');
+    originStr = String(originArg || '');
+  }
+
   const params = new URLSearchParams(searchStr || '');
   const pathMatch = pathnameStr ? String(pathnameStr).match(/\/overlay\/([^/?#]+)/i) : null;
   let matchId = params.get('matchId') || '';
@@ -348,14 +378,15 @@ export function parseOverlayParams(searchStr = '', pathnameStr = '', originStr =
   }
 
   const hasTransport = Boolean(api || ws || sse);
-  const isDemoMode = demoParam === '1' || !hasTransport;
+  const isDemo = demoParam === '1' || !hasTransport;
 
   return {
     matchId: matchId || 'demo_match_1',
     api,
     ws,
     sse,
-    isDemoMode,
+    isDemo,
+    isDemoMode: isDemo,
     showControls: controlsParam !== '0',
     showPitchBg: pitchParam === '1',
     sponsor,

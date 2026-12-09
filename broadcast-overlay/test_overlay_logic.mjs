@@ -223,22 +223,35 @@ test('Parses /overlay/:matchId path and query params, and classifies ball pills'
 });
 
 // 7. Same-Origin API Auto-Detect for /overlay/:matchId
-test('Auto-detects same-origin API for /overlay/:matchId while keeping root in Demo Mode', () => {
-  // /overlay/:matchId without query params auto-detects same-origin API -> Live Mode
-  const obsPath = parseOverlayParams('', '/overlay/match_99', 'https://live.ezkora.app');
-  assert.strictEqual(obsPath.matchId, 'match_99');
-  assert.strictEqual(obsPath.api, 'https://live.ezkora.app');
-  assert.strictEqual(obsPath.isDemoMode, false);
+test('Auto-detects same-origin API for /overlay/match_123 while keeping / and ?demo=1 in Demo Mode', () => {
+  // /overlay/match_123 without query params auto-detects same-origin API -> Live Mode
+  const obsUrl = parseOverlayParams('https://live.ezkora.app/overlay/match_123');
+  assert.strictEqual(obsUrl.matchId, 'match_123');
+  assert.strictEqual(obsUrl.api, 'https://live.ezkora.app');
+  assert.strictEqual(obsUrl.isDemo, false);
+  assert.strictEqual(obsUrl.isDemoMode, false);
 
-  // /overlay/:matchId with explicit ?demo=1 stays in Demo Mode
-  const forcedDemo = parseOverlayParams('?demo=1', '/overlay/match_99', 'https://live.ezkora.app');
-  assert.strictEqual(forcedDemo.matchId, 'match_99');
+  // Location-like object also works
+  const obsLoc = parseOverlayParams({
+    origin: 'https://stream.ezkora.app',
+    pathname: '/overlay/match_123',
+    search: '',
+  });
+  assert.strictEqual(obsLoc.matchId, 'match_123');
+  assert.strictEqual(obsLoc.api, 'https://stream.ezkora.app');
+  assert.strictEqual(obsLoc.isDemo, false);
+
+  // /overlay/match_123 with explicit ?demo=1 stays in Demo Mode
+  const forcedDemo = parseOverlayParams('https://live.ezkora.app/overlay/match_123?demo=1');
+  assert.strictEqual(forcedDemo.matchId, 'match_123');
   assert.strictEqual(forcedDemo.api, '');
+  assert.strictEqual(forcedDemo.isDemo, true);
   assert.strictEqual(forcedDemo.isDemoMode, true);
 
   // Root path / keeps Demo Mode
-  const rootDemo = parseOverlayParams('', '/', 'http://localhost:4173');
+  const rootDemo = parseOverlayParams('http://localhost:4173/');
   assert.strictEqual(rootDemo.api, '');
+  assert.strictEqual(rootDemo.isDemo, true);
   assert.strictEqual(rootDemo.isDemoMode, true);
 });
 
