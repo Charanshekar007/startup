@@ -12,7 +12,7 @@
       <!-- Optional Simulated Pitch Contrast Background (OFF by default) -->
       <div id="pitch-backdrop" class="pitch-backdrop" aria-hidden="true"></div>
 
-      <!-- Top-Left Live & Format Bug -->
+      <!-- Top-Left Live Bug + Top-Right Timed Sponsor Carousel -->
       <header class="top-bar">
         <div id="top-live-bug" class="live-bug">
           <span class="live-dot" aria-hidden="true"></span>
@@ -25,9 +25,9 @@
           ></span>
         </div>
 
-        <!-- Optional Top-Right Sponsor / Tournament Badge -->
         <div id="sponsor-badge" class="sponsor-badge is-hidden">
           <span class="sponsor-tag">PRESENTED BY</span>
+          <img id="sponsor-logo" class="sponsor-logo is-hidden" alt="" />
           <span id="sponsor-text" class="sponsor-text"></span>
         </div>
       </header>
@@ -37,6 +37,9 @@
         <div class="demo-dock-header">
           <span class="demo-dock-title">EZKORA DEMO SCORER</span>
           <div class="demo-dock-meta">
+            <button type="button" class="dock-btn dock-btn--util" data-action="open-admin" title="Open Ticker Admin Panel">
+              Open Admin
+            </button>
             <button type="button" class="dock-btn dock-btn--util" data-action="toggle-pitch" title="Toggle Pitch Contrast BG (G)">
               Pitch BG (G)
             </button>
@@ -56,6 +59,8 @@
           <button type="button" class="dock-btn dock-btn--wicket" data-action="wicket">Wicket</button>
           <button type="button" class="dock-btn dock-btn--undo" data-action="undo">Undo</button>
           <span class="dock-divider" aria-hidden="true"></span>
+          <button type="button" class="dock-btn dock-btn--so" data-action="milestone-50">Milestone 50</button>
+          <button type="button" class="dock-btn dock-btn--phase" data-action="prematch">Pre-Match</button>
           <button type="button" class="dock-btn dock-btn--phase" data-action="innings-break">Innings Break</button>
           <button type="button" class="dock-btn dock-btn--phase" data-action="second-innings">2nd Innings</button>
           <button type="button" class="dock-btn dock-btn--so" data-action="super-over">Super Over</button>
@@ -63,78 +68,118 @@
         </div>
       </aside>
 
+      <!-- Full-Screen / Center Operator Panel Card (Triggered via Admin Panel / Commands) -->
+      <section id="admin-panel-card" class="admin-panel-overlay is-hidden" aria-live="polite">
+        <div class="admin-panel-shell">
+          <div class="admin-panel-accent"></div>
+          <div class="admin-panel-inner">
+            <div class="admin-panel-header">
+              <div>
+                <div id="admin-panel-kicker" class="admin-panel-kicker">MATCH CENTRE</div>
+                <h2 id="admin-panel-title" class="admin-panel-title">BATTING SCORECARD</h2>
+              </div>
+              <div id="admin-panel-meta" class="admin-panel-meta tabular"></div>
+            </div>
+            <div id="admin-panel-body" class="admin-panel-body"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- Lower-Third Safe Zone (Bottom 36px, Sides 48px) -->
       <section class="lower-third-zone" aria-live="polite">
-        <!-- Main IPL-Style Lower-Third Scorebug -->
-        <div id="scorebug" class="scorebug">
-          <div class="scorebug-accent" aria-hidden="true"></div>
-
-          <!-- Left Block: Team, Score, Overs, Live Equation -->
-          <div class="scorebug-left">
-            <div class="team-score-row">
-              <div class="team-identity">
-                <div id="team-badge" class="team-badge">FC</div>
-                <div class="team-text-group">
-                  <div id="team-name" class="team-name">Falcons CC</div>
-                  <div id="innings-label" class="innings-label">1ST INNINGS • VS WARRIORS XI</div>
-                </div>
-              </div>
-              <div class="score-readout">
-                <span id="score-text" class="score-value tabular">0/0</span>
-                <span id="overs-text" class="overs-value tabular">0.0 / 20</span>
-              </div>
+        <!-- Fox-Cricket-Inspired Lower-Third Scorebug -->
+        <div id="scorebug" class="fox-scorebug">
+          <!-- Far Left: Batting Crest + Large Score (142-4) + Target/Overs -->
+          <div class="fox-far-left">
+            <div class="fox-crest-wrap">
+              <div id="team-badge" class="fox-team-crest">FC</div>
+              <span id="team-code" class="fox-team-code">FAL</span>
             </div>
-            <div class="equation-strip">
-              <span id="equation-text" class="equation-text tabular">1ST INNINGS • 20 OVERS</span>
+            <div class="fox-score-stack">
+              <div id="score-text" class="fox-score-value tabular">0-0</div>
+              <div class="fox-score-meta">
+                <span id="target-tag" class="fox-target-tag tabular is-hidden">TGT 170</span>
+                <span id="overs-text" class="fox-overs-tag tabular">OVERS 0.0</span>
+              </div>
             </div>
           </div>
 
-          <div class="scorebug-divider" aria-hidden="true"></div>
+          <div class="fox-divider" aria-hidden="true"></div>
 
-          <!-- Center Block: Current Batters -->
-          <div class="scorebug-center">
-            <div class="block-caption">BATTERS</div>
-            <div id="striker-row" class="batter-row is-striker">
-              <div class="batter-name-wrap">
-                <span class="striker-star" aria-hidden="true">*</span>
-                <span id="striker-name" class="batter-name">Arjun Rao</span>
+          <!-- Center-Left: Side-by-Side Striker/Non-Striker Boxes + Equation & Partnership Strip -->
+          <div class="fox-center-left">
+            <div class="fox-batters-grid">
+              <div id="striker-box" class="fox-batter-box fox-batter-box--striker">
+                <span class="fox-batter-name-wrap">
+                  <span class="fox-striker-dot" aria-hidden="true">▶</span>
+                  <span id="striker-name" class="fox-batter-name">Arjun Rao</span>
+                </span>
+                <span id="striker-stats" class="fox-batter-stats tabular">0 (0)</span>
               </div>
-              <span id="striker-stats" class="batter-stats tabular">0 (0)</span>
+              <div id="nonstriker-box" class="fox-batter-box fox-batter-box--nonstriker">
+                <span class="fox-batter-name-wrap">
+                  <span id="nonstriker-name" class="fox-batter-name">Vikram Nair</span>
+                </span>
+                <span id="nonstriker-stats" class="fox-batter-stats tabular">0 (0)</span>
+              </div>
             </div>
-            <div id="nonstriker-row" class="batter-row">
-              <div class="batter-name-wrap">
-                <span class="nonstriker-spacer" aria-hidden="true"></span>
-                <span id="nonstriker-name" class="batter-name">Vikram Nair</span>
-              </div>
-              <span id="nonstriker-stats" class="batter-stats tabular">0 (0)</span>
+            <div class="fox-equation-strip">
+              <span id="innings-label" class="fox-innings-tag">1ST INN</span>
+              <span class="fox-strip-sep" aria-hidden="true">•</span>
+              <span id="equation-text" class="fox-equation-text tabular">1ST INNINGS • 20 OVERS</span>
+              <span class="fox-strip-sep" aria-hidden="true">•</span>
+              <span id="partnership-text" class="fox-partnership-text tabular">P'SHIP 0 (0)</span>
             </div>
           </div>
 
-          <div class="scorebug-divider" aria-hidden="true"></div>
+          <div class="fox-divider" aria-hidden="true"></div>
 
-          <!-- Right Block: Current Bowler + This Over Pills -->
-          <div class="scorebug-right">
-            <div class="bowler-row">
-              <div class="bowler-identity">
-                <span class="bowler-tag">BOWLER</span>
-                <span id="bowler-name" class="bowler-name">Karthikeya S</span>
-              </div>
-              <span id="bowler-figures" class="bowler-figures tabular">0-0 (0.0)</span>
+          <!-- Center-Right: Bowler Name + Figures + 6 Circular Ball Indicators -->
+          <div class="fox-center-right">
+            <div class="fox-bowler-row">
+              <span id="bowler-name" class="fox-bowler-name">Karthikeya S</span>
+              <span id="bowler-figures" class="fox-bowler-figures tabular">0-0 0.0</span>
             </div>
-            <div class="this-over-row">
-              <span class="this-over-label">THIS OVER</span>
-              <div id="this-over-balls" class="ball-pills-row"></div>
-            </div>
+            <div id="this-over-balls" class="fox-balls-row" aria-label="Deliveries this over"></div>
           </div>
 
-          <!-- 3.2s Event-Driven Banner Overlay -->
+          <div class="fox-divider" aria-hidden="true"></div>
+
+          <!-- Far Right: Bowling Team Crest / Code -->
+          <div class="fox-far-right">
+            <div id="bowling-badge" class="fox-team-crest fox-team-crest--bowling">WX</div>
+            <span id="bowling-code" class="fox-team-code fox-team-code--bowling">WAR</span>
+          </div>
+
+          <!-- 3.2s / 4.0s Event-Driven Banner Overlay -->
           <div id="event-banner" class="event-banner" aria-hidden="true">
             <div class="event-banner-inner">
-              <span id="event-banner-kicker" class="event-kicker">BOUNDARY</span>
-              <span id="event-banner-title" class="event-title">FOUR • 4 RUNS</span>
+              <span id="event-banner-kicker" class="event-kicker">6</span>
+              <span id="event-banner-title" class="event-title">MAXIMUM • SIX!</span>
               <span id="event-banner-subtitle" class="event-subtitle is-hidden"></span>
             </div>
           </div>
+        </div>
+
+        <!-- Pre-Match Fixture Lower-Third Slate -->
+        <div id="prematch-card" class="summary-card summary-card--prematch is-hidden">
+          <div class="prematch-accent-left"></div>
+          <div class="prematch-body">
+            <div id="pm-tournament" class="summary-pill">EZKORA T20</div>
+            <div class="prematch-matchup">
+              <div class="prematch-team prematch-team--a">
+                <div id="pm-badge-a" class="prematch-crest prematch-crest--a">FC</div>
+                <span id="pm-name-a" class="prematch-name">Falcons CC</span>
+              </div>
+              <span class="prematch-vs">v</span>
+              <div class="prematch-team prematch-team--b">
+                <span id="pm-name-b" class="prematch-name">Warriors XI</span>
+                <div id="pm-badge-b" class="prematch-crest prematch-crest--b">WX</div>
+              </div>
+            </div>
+            <div id="pm-meta" class="prematch-meta">Local Stadium • T20 • Toss Pending</div>
+          </div>
+          <div class="prematch-accent-right"></div>
         </div>
 
         <!-- Innings Break Summary Lower-Center Card -->
@@ -144,7 +189,7 @@
             <div class="summary-pill">INNINGS BREAK</div>
             <div class="summary-main">
               <span id="ib-team" class="summary-team">FALCONS CC</span>
-              <span id="ib-score" class="summary-score tabular">174/6</span>
+              <span id="ib-score" class="summary-score tabular">174-6</span>
               <span id="ib-overs" class="summary-overs tabular">(20.0 OV)</span>
             </div>
             <div id="ib-target" class="summary-target tabular">WARRIORS XI NEED 175 TO WIN</div>
@@ -160,12 +205,12 @@
             <div class="result-scores-row">
               <div class="result-team-chip">
                 <span id="mr-team-a" class="result-team-name">FALCONS CC</span>
-                <span id="mr-score-a" class="result-team-score tabular">174/6 (20.0)</span>
+                <span id="mr-score-a" class="result-team-score tabular">174-6 (20.0)</span>
               </div>
               <span class="result-vs">VS</span>
               <div class="result-team-chip">
                 <span id="mr-team-b" class="result-team-name">WARRIORS XI</span>
-                <span id="mr-score-b" class="result-team-score tabular">162/8 (20.0)</span>
+                <span id="mr-score-b" class="result-team-score tabular">162-8 (20.0)</span>
               </div>
             </div>
             <div id="mr-super-overs" class="result-super-overs tabular is-hidden"></div>

@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EZKORA Broadcast Ticker Admin</title>
+  <style>
+    :root {
+      --bg-page: #0a0b0e;
+      --bg-card: #12151b;
+      --bg-input: #0e1015;
+      --border: rgba(255, 255, 255, 0.12);
+      --emerald: #23c55e;
+      --emerald-dim: rgba(35, 197, 94, 0.16);
+      --gold: #eab308;
+      --crimson: #ef4444;
+      --text-main: #ffffff;
+      --text-muted: #9ca3af;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg-page);
+      color: var(--text-main);
+      font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .admin-shell {
+      max-width: 880px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      margin: 0;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--border);
+    }
+
+    .pill--live {
+      background: var(--emerald-dim);
+      border-color: rgba(35, 197, 94, 0.45);
+      color: #86efac;
+    }
+
+    .pill--active-mode {
+      background: rgba(234, 179, 8, 0.16);
+      border-color: rgba(234, 179, 8, 0.45);
+      color: #fde047;
+    }
+
+    .match-preview {
+      padding: 12px 16px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .match-score-line {
+      font-size: 15px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .match-situation-line {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+
+    .op-card {
+      appearance: none;
+      text-align: left;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 140ms ease, transform 100ms ease, background 140ms ease;
+    }
+
+    .op-card:hover {
+      border-color: rgba(35, 197, 94, 0.55);
+      background: #161a22;
+      transform: translateY(-1px);
+    }
+
+    .op-card.is-selected {
+      border-color: var(--emerald);
+      background: rgba(35, 197, 94, 0.12);
+    }
+
+    .op-card--clear.is-selected {
+      border-color: var(--emerald);
+    }
+
+    .op-card-title {
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .op-card-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+
+    .break-box {
+      padding: 16px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .break-box-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .presets-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .preset-chip {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: #e5e7eb;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .preset-chip:hover {
+      border-color: var(--gold);
+      color: #fde047;
+    }
+
+    .inputs-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .inputs-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+
+    .text-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    .text-input:focus {
+      border-color: var(--emerald);
+    }
+
+    .primary-btn {
+      appearance: none;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 16px;
+      background: var(--emerald);
+      color: #0a0a0a;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .primary-btn:hover {
+      filter: brightness(1.06);
+    }
+
+    .secondary-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .feedback-line {
+      font-size: 12px;
+      color: #86efac;
+      min-height: 16px;
+    }
+  </style>
+</head>
+<body>
+  <main class="admin-shell">
+    <header class="topbar">
+      <div>
+        <h1 class="brand-title">EZKORA BROADCAST TICKER ADMIN</h1>
+        <div id="admin-match-label" class="brand-sub">Match: demo_match_1</div>
+      </div>
+      <div class="status-row">
+        <span id="transport-pill" class="pill pill--live">LOCAL SYNC</span>
+        <span id="active-mode-pill" class="pill pill--active-mode">OVERLAY: LIVE</span>
+        <a id="open-overlay-link" class="secondary-btn" href="./index.html" target="_blank" rel="noopener">
+          Open Overlay
+        </a>
+      </div>
+    </header>
+
+    <section class="match-preview">
+      <div>
+        <div id="preview-score" class="match-score-line">Waiting for live match snapshot...</div>
+        <div id="preview-situation" class="match-situation-line">Open index.html in Demo or Live mode</div>
+      </div>
+    </section>
+
+    <section class="cards-grid" aria-label="Overlay Controls">
+      <button type="button" class="op-card op-card--clear is-selected" data-mode="LIVE">
+        <span class="op-card-title">Live Scorebug (Clear Overlay)</span>
+        <span class="op-card-desc">Clears full-screen graphics and returns immediately to the bottom scorebug.</span>
+      </button>
+
+      <button type="button" class="op-card" data-mode="PREMATCH">
+        <span class="op-card-title">Pre-Match Fixture Graphic</span>
+        <span class="op-card-desc">Displays the Team A v Team B lower-third matchup slate with venue and toss info.</span>
+      </button>
+
+      <button type="button" class="op-card" data-mode="SCORECARD">
+        <span class="op-card-title">Full Batting Scorecard</span>
+        <span class="op-card-desc">Pushes translucent batting scorecard table (R, B, 4s, 6s, SR, Extras, Total).</span>
+      </button>
+
+      <button type="button" class="op-card" data-mode="BOWLING">
+        <span class="op-card-title">Bowling & Partnership Summary</span>
+        <span class="op-card-desc">Shows bowler spells (O, M, R, W, ECON) alongside current partnership.</span>
+      </button>
+
+      <button type="button" class="op-card" data-mode="LINEUPS">
+        <span class="op-card-title">Playing XIs / Lineups</span>
+        <span class="op-card-desc">Side-by-side Team A & Team B Playing XI cards in team jersey colors.</span>
+      </button>
+    </section>
+
+    <section class="break-box" aria-label="Custom Break Slate">
+      <div class="break-box-title">Custom Break / Delay Slate</div>
+      <div class="presets-row">
+        <button type="button" class="preset-chip" data-headline="INNINGS BREAK" data-subtext="2nd Innings Begins Shortly">Innings Break</button>
+        <button type="button" class="preset-chip" data-headline="DRINKS BREAK" data-subtext="Players Taking Refreshments">Drinks Break</button>
+        <button type="button" class="preset-chip" data-headline="RAIN DELAY" data-subtext="Covers On • Inspection Scheduled">Rain Delay</button>
+        <button type="button" class="preset-chip" data-headline="STRATEGIC TIMEOUT" data-subtext="Tactical Huddle In Progress">Strategic Timeout</button>
+      </div>
+      <div class="inputs-row">
+        <div>
+          <label class="field-label" for="break-headline">Headline</label>
+          <input id="break-headline" class="text-input" type="text" value="INNINGS BREAK" placeholder="e.g. RAIN DELAY" />
+        </div>
+        <div>
+          <label class="field-label" for="break-subtext">Subtext</label>
+          <input id="break-subtext" class="text-input" type="text" value="Play will resume shortly" placeholder="e.g. Covers on the pitch" />
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <button id="push-break-btn" type="button" class="primary-btn">Push Break Card</button>
+        <span id="command-feedback" class="feedback-line"></span>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./admin.js"></script>
+</body>
+</html>

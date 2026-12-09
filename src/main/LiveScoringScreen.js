@@ -23,6 +23,7 @@ import { useAuthStore } from '../store/authStore';
 import { CURRENT_MOCK_USER } from '../data/mockPlayers';
 import { tournamentService } from '../services/tournamentService';
 import { broadcastSyncService } from '../services/broadcastSyncService';
+import { TEAM_JERSEY_COLOR_PALETTE, DEFAULT_TEAM_COLORS } from '../config/broadcastConfig';
 
 // Strike rate calculation helper
 const getSR = (runs, balls) => {
@@ -340,6 +341,26 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     return [];
   });
 
+  const [partnership, setPartnership] = useState(() => {
+    if (existingLive?.partnership) return existingLive.partnership;
+    return { runs: 0, balls: 0 };
+  });
+
+  const [teamColors, setTeamColorsState] = useState(() => {
+    return existingLive?.teamColors || matchParam?.teamColors || { ...DEFAULT_TEAM_COLORS };
+  });
+
+  const [tournamentName, setTournamentName] = useState(
+    matchParam?.tournamentName || existingLive?.tournamentName || ''
+  );
+
+  const tossInfo =
+    matchParam?.tossInfo ||
+    existingLive?.tossInfo ||
+    (matchParam?.tossWinner
+      ? `${matchParam.tossWinner} won the toss and elected to ${matchParam.decision || 'Bat'}`
+      : '');
+
   const [commentaryList, setCommentaryList] = useState(() => {
     if (existingLive?.commentaryList && existingLive.commentaryList.length > 0) {
       return existingLive.commentaryList;
@@ -399,6 +420,9 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     if (liveState.currentOverBalls) setCurrentOverBalls(liveState.currentOverBalls);
     if (liveState.pastOvers) setPastOvers(liveState.pastOvers);
     if (liveState.fallOfWickets) setFallOfWickets(liveState.fallOfWickets);
+    if (liveState.partnership) setPartnership(liveState.partnership);
+    if (liveState.teamColors) setTeamColorsState(liveState.teamColors);
+    if (liveState.tournamentName) setTournamentName(liveState.tournamentName);
     if (liveState.commentaryList) setCommentaryList(liveState.commentaryList);
     if (liveState.previousBowlerId !== undefined) setPreviousBowlerId(liveState.previousBowlerId);
     if (liveState.firstInningsSummary !== undefined) setFirstInningsSummary(liveState.firstInningsSummary);
@@ -510,6 +534,8 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const snapBallsInOver = overrides.currentOverBalls || currentOverBalls;
     const snapPastOvers = overrides.pastOvers || pastOvers;
     const snapFallOfWickets = overrides.fallOfWickets || fallOfWickets;
+    const snapPartnership = overrides.partnership || partnership;
+    const snapTeamColors = overrides.teamColors || teamColors;
     const snapCommentary = overrides.commentaryList || commentaryList;
     const snapPreviousBowlerId = overrides.previousBowlerId !== undefined ? overrides.previousBowlerId : previousBowlerId;
     const snapInn1Summary = overrides.firstInningsSummary !== undefined ? overrides.firstInningsSummary : firstInningsSummary;
@@ -539,6 +565,8 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           type: overrides.lastEvent.type,
           label: overrides.lastEvent.label,
           runs: overrides.lastEvent.runs ?? 0,
+          ...(overrides.lastEvent.batterName ? { batterName: overrides.lastEvent.batterName } : {}),
+          ...(overrides.lastEvent.balls !== undefined ? { balls: overrides.lastEvent.balls } : {}),
         }
       : null;
 
@@ -549,11 +577,14 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       updatedAt: Date.now(),
       teamA,
       teamB,
+      teamColors: { ...snapTeamColors },
       currentBattingTeam: snapCurrentBattingTeam,
       currentBowlingTeam: snapCurrentBowlingTeam,
       oversPerInnings: totalOversMax,
       venue: matchParam?.venue || '',
       format: matchParam?.format || 'T20',
+      tossInfo,
+      tournamentName,
       currentInnings: snapInnings,
       totalRuns: snapRuns,
       totalWickets: snapWickets,
@@ -567,12 +598,15 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       nonStriker: { ...snapNonStriker },
       bowler: { ...snapBowler },
       wicketkeeper: { ...snapWicketkeeper },
+      partnership: { ...snapPartnership },
       battersScorecard: snapBatters ? JSON.parse(JSON.stringify(snapBatters)) : [],
       bowlerStatsMap: snapBowlersMap ? JSON.parse(JSON.stringify(snapBowlersMap)) : {},
       currentOverBalls: snapBallsInOver ? JSON.parse(JSON.stringify(snapBallsInOver)) : [],
       pastOvers: snapPastOvers ? JSON.parse(JSON.stringify(snapPastOvers)) : [],
       fallOfWickets: snapFallOfWickets ? JSON.parse(JSON.stringify(snapFallOfWickets)) : [],
       commentaryList: snapCommentary ? JSON.parse(JSON.stringify(snapCommentary)) : [],
+      playingXI_A: playingXI_A.map((p) => ({ id: p.id, name: p.name, role: p.role || 'Player' })),
+      playingXI_B: playingXI_B.map((p) => ({ id: p.id, name: p.name, role: p.role || 'Player' })),
       previousBowlerId: snapPreviousBowlerId,
       firstInningsSummary: snapInn1Summary ? JSON.parse(JSON.stringify(snapInn1Summary)) : null,
       secondInningsSummary: snapInn2Summary ? JSON.parse(JSON.stringify(snapInn2Summary)) : null,
@@ -633,6 +667,10 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         firstInnings: snapInn1Summary,
         secondInnings: snapInn2Summary,
         matchResult: snapMatchResult,
+        teamColors: { ...snapTeamColors },
+        venue: matchParam?.venue || '',
+        tossInfo,
+        tournamentName,
       });
     } catch (err) {
       console.warn('[LiveScoring] Failed to persist delivery to storage:', err);
@@ -673,8 +711,19 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
   useEffect(() => {
     if (!matchParam?.id) return;
+    let isActive = true;
     const unsub = broadcastSyncService.subscribeSyncStatus(matchParam.id, setBroadcastSync);
+    broadcastSyncService.getTeamColors(matchParam.id).then((cols) => {
+      if (isActive && cols) setTeamColorsState(cols);
+    }).catch(() => {});
+    const tournId = matchParam?.tournamentId || route?.params?.tournamentId;
+    if (!tournamentName && tournId) {
+      tournamentService.getTournament(tournId).then((t) => {
+        if (isActive && t?.name) setTournamentName(t.name);
+      }).catch(() => {});
+    }
     return () => {
+      isActive = false;
       unsub();
     };
   }, [matchParam?.id]);
@@ -821,6 +870,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         currentOverBalls: [...currentOverBalls],
         pastOvers: JSON.parse(JSON.stringify(pastOvers)),
         fallOfWickets: [...fallOfWickets],
+        partnership: { ...partnership },
         bowlerStatsMap: JSON.parse(JSON.stringify(bowlerStatsMap)),
         previousBowlerId,
         commentaryList: [...commentaryList],
@@ -867,6 +917,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     setCurrentOverBalls(previousState.currentOverBalls);
     setPastOvers(previousState.pastOvers);
     setFallOfWickets(previousState.fallOfWickets);
+    setPartnership(previousState.partnership || { runs: 0, balls: 0 });
     setBowlerStatsMap(previousState.bowlerStatsMap);
     setPreviousBowlerId(previousState.previousBowlerId);
     setCommentaryList(previousState.commentaryList);
@@ -926,6 +977,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       currentOverBalls: previousState.currentOverBalls,
       pastOvers: previousState.pastOvers,
       fallOfWickets: previousState.fallOfWickets,
+      partnership: previousState.partnership || { runs: 0, balls: 0 },
       bowlerStatsMap: previousState.bowlerStatsMap,
       previousBowlerId: previousState.previousBowlerId,
       commentaryList: previousState.commentaryList,
@@ -1416,11 +1468,14 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           updatedAt: Date.now(),
           teamA,
           teamB,
+          teamColors: { ...teamColors },
           currentBattingTeam,
           currentBowlingTeam,
           oversPerInnings: totalOversMax,
           venue: matchParam?.venue || '',
           format: matchParam?.format || 'T20',
+          tossInfo,
+          tournamentName,
           matchResult: finalResult,
           status: 'Completed',
           currentInnings,
@@ -1433,6 +1488,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           nonStriker,
           bowler,
           wicketkeeper,
+          partnership: { ...partnership },
           firstInningsSummary: inn1,
           secondInningsSummary: inn2,
           isSuperOver,
@@ -1446,6 +1502,8 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           commentaryList,
           battersScorecard: customBatters || battersScorecard,
           bowlerStatsMap: inn2Bowlers,
+          playingXI_A: playingXI_A.map((p) => ({ id: p.id, name: p.name, role: p.role || 'Player' })),
+          playingXI_B: playingXI_B.map((p) => ({ id: p.id, name: p.name, role: p.role || 'Player' })),
           lastEvent: {
             id: `evt_${finalSeq}_${Date.now()}`,
             type: 'MATCH_END',
@@ -1584,6 +1642,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     currentWickets = totalWickets,
     currentBatters = battersScorecard,
     lastEvent = null,
+    extraOverrides = {},
   ) => {
     const finishedOverNumber = currentOverNumber + 1;
     const overRuns = finishedBalls.reduce((acc, b) => acc + (b.runs || 0), 0);
@@ -1693,6 +1752,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       },
       battersScorecard: currentBatters,
       lastEvent,
+      ...extraOverrides,
     });
   };
 
@@ -1745,9 +1805,16 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const newRuns = totalRuns + runs;
     setTotalRuns(newRuns);
 
+    const nextPartnership = {
+      runs: (partnership?.runs || 0) + runs,
+      balls: (partnership?.balls || 0) + 1,
+    };
+    setPartnership(nextPartnership);
+
+    const prevStrikerRuns = striker.runs || 0;
     const updatedStriker = {
       ...striker,
-      runs: striker.runs + runs,
+      runs: prevStrikerRuns + runs,
       balls: striker.balls + 1,
       fours: runs === 4 ? striker.fours + 1 : striker.fours,
       sixes: runs === 6 ? striker.sixes + 1 : striker.sixes,
@@ -1806,16 +1873,35 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       }
     }
 
-    const deliveryEvent = {
-      type: runs === 4 ? 'FOUR' : runs === 6 ? 'SIX' : 'RUN',
-      label: runs === 4 ? 'FOUR' : runs === 6 ? 'SIX' : `${runs} RUN${runs === 1 ? '' : 'S'}`,
-      runs,
-    };
+    let deliveryEvent;
+    if (prevStrikerRuns < 100 && updatedStriker.runs >= 100) {
+      deliveryEvent = {
+        type: 'HUNDRED',
+        label: 'CENTURY • 100!',
+        batterName: striker.name,
+        runs: updatedStriker.runs,
+        balls: updatedStriker.balls,
+      };
+    } else if (prevStrikerRuns < 50 && updatedStriker.runs >= 50) {
+      deliveryEvent = {
+        type: 'FIFTY',
+        label: 'HALF CENTURY • 50!',
+        batterName: striker.name,
+        runs: updatedStriker.runs,
+        balls: updatedStriker.balls,
+      };
+    } else {
+      deliveryEvent = {
+        type: runs === 4 ? 'FOUR' : runs === 6 ? 'SIX' : 'RUN',
+        label: runs === 4 ? 'FOUR' : runs === 6 ? 'SIX' : `${runs} RUN${runs === 1 ? '' : 'S'}`,
+        runs,
+      };
+    }
 
     // Check target chase in Super Over chasing innings
     if (isSuperOver && superOverInnings === 2 && superOverTarget && newRuns >= superOverTarget) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent);
+        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent, { partnership: nextPartnership });
       } else {
         setLegalBalls(nextLegalBalls);
         updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -1828,7 +1914,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     // Check target chase in normal 2nd innings
     if (!isSuperOver && currentInnings === 2 && targetRuns && newRuns >= targetRuns) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent);
+        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent, { partnership: nextPartnership });
       } else {
         setLegalBalls(nextLegalBalls);
         updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -1848,7 +1934,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     }
 
     if (isOverEnd) {
-      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent);
+      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent, { partnership: nextPartnership });
     } else {
       setLegalBalls(nextLegalBalls);
       updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -1867,6 +1953,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           ...commentaryList,
         ],
         battersScorecard: updatedBattersScorecard,
+        partnership: nextPartnership,
         lastEvent: deliveryEvent,
       });
     }
@@ -1888,15 +1975,22 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const newTotal = totalRuns + teamRunsToAdd;
     setTotalRuns(newTotal);
 
+    const nextPartnership = {
+      runs: (partnership?.runs || 0) + teamRunsToAdd,
+      balls: partnership?.balls || 0,
+    };
+    setPartnership(nextPartnership);
+
     setExtrasTotal((prev) => prev + 1);
     setExtrasBreakdown((prev) => ({
       ...prev,
       noBalls: prev.noBalls + 1,
     }));
 
+    const prevStrikerRuns = striker.runs || 0;
     const updatedStriker = {
       ...striker,
-      runs: striker.runs + offBatRuns,
+      runs: prevStrikerRuns + offBatRuns,
       balls: striker.balls + 1,
       fours: offBatRuns === 4 ? striker.fours + 1 : striker.fours,
       sixes: offBatRuns === 6 ? striker.sixes + 1 : striker.sixes,
@@ -1968,6 +2062,25 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       return;
     }
 
+    const nbEvent =
+      prevStrikerRuns < 100 && updatedStriker.runs >= 100
+        ? {
+            type: 'HUNDRED',
+            label: 'CENTURY • 100!',
+            batterName: striker.name,
+            runs: updatedStriker.runs,
+            balls: updatedStriker.balls,
+          }
+        : prevStrikerRuns < 50 && updatedStriker.runs >= 50
+        ? {
+            type: 'FIFTY',
+            label: 'HALF CENTURY • 50!',
+            batterName: striker.name,
+            runs: updatedStriker.runs,
+            balls: updatedStriker.balls,
+          }
+        : { type: 'NOBALL', label: 'NO BALL', runs: teamRunsToAdd };
+
     persistLiveDelivery({
       totalRuns: newTotal,
       extrasTotal: extrasTotal + 1,
@@ -1976,12 +2089,13 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       nonStriker: offBatRuns % 2 !== 0 ? updatedStriker : nonStriker,
       bowler: updatedBowler,
       battersScorecard: updatedBattersScorecard,
+      partnership: nextPartnership,
       currentOverBalls: [...currentOverBalls, newBallObj],
       commentaryList: [
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
         ...commentaryList,
       ],
-      lastEvent: { type: 'NOBALL', label: 'NO BALL', runs: teamRunsToAdd },
+      lastEvent: nbEvent,
     });
   };
 
@@ -1997,6 +2111,12 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const teamRunsToAdd = 1 + byeRuns;
     const newTotal = totalRuns + teamRunsToAdd;
     setTotalRuns(newTotal);
+
+    const nextPartnership = {
+      runs: (partnership?.runs || 0) + teamRunsToAdd,
+      balls: partnership?.balls || 0,
+    };
+    setPartnership(nextPartnership);
 
     setExtrasTotal((prev) => prev + teamRunsToAdd);
     setExtrasBreakdown((prev) => ({
@@ -2073,6 +2193,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       nonStriker: byeRuns % 2 !== 0 ? updatedStriker : nonStriker,
       bowler: updatedBowler,
       battersScorecard: updatedBattersScorecard,
+      partnership: nextPartnership,
       currentOverBalls: [...currentOverBalls, newBallObj],
       commentaryList: [
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
@@ -2094,6 +2215,12 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const teamRunsToAdd = 1 + legByeRuns;
     const newTotal = totalRuns + teamRunsToAdd;
     setTotalRuns(newTotal);
+
+    const nextPartnership = {
+      runs: (partnership?.runs || 0) + teamRunsToAdd,
+      balls: partnership?.balls || 0,
+    };
+    setPartnership(nextPartnership);
 
     setExtrasTotal((prev) => prev + teamRunsToAdd);
     setExtrasBreakdown((prev) => ({
@@ -2170,6 +2297,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       nonStriker: legByeRuns % 2 !== 0 ? updatedStriker : nonStriker,
       bowler: updatedBowler,
       battersScorecard: updatedBattersScorecard,
+      partnership: nextPartnership,
       currentOverBalls: [...currentOverBalls, newBallObj],
       commentaryList: [
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
@@ -2193,6 +2321,9 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const newWickets = totalWickets + 1;
     setTotalRuns(newTotal);
     setTotalWickets(newWickets);
+
+    const nextPartnership = { runs: 0, balls: 0 };
+    setPartnership(nextPartnership);
 
     setExtrasTotal((prev) => prev + 1);
     setExtrasBreakdown((prev) => ({ ...prev, noBalls: prev.noBalls + 1 }));
@@ -2326,6 +2457,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       bowler: updatedBowler,
       battersScorecard: updatedBattersScorecard,
       fallOfWickets: newFallOfWickets,
+      partnership: nextPartnership,
       currentOverBalls: [...currentOverBalls, newBallObj],
       commentaryList: [
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
@@ -2350,6 +2482,12 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const wideRuns = 1 + extraRuns;
     const newTotal = totalRuns + wideRuns;
     setTotalRuns(newTotal);
+
+    const nextPartnership = {
+      runs: (partnership?.runs || 0) + wideRuns,
+      balls: partnership?.balls || 0,
+    };
+    setPartnership(nextPartnership);
 
     setExtrasTotal((prev) => prev + wideRuns);
     setExtrasBreakdown((prev) => ({
@@ -2407,6 +2545,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       bowler: updatedBowler,
       striker: extraRuns % 2 !== 0 ? nonStriker : striker,
       nonStriker: extraRuns % 2 !== 0 ? striker : nonStriker,
+      partnership: nextPartnership,
       currentOverBalls: [...currentOverBalls, newBallObj],
       commentaryList: [
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
@@ -2430,6 +2569,12 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     const newTotal = totalRuns + byeRuns;
     setTotalRuns(newTotal);
+
+    const nextPartnership = {
+      runs: (partnership?.runs || 0) + byeRuns,
+      balls: (partnership?.balls || 0) + 1,
+    };
+    setPartnership(nextPartnership);
 
     setExtrasTotal((prev) => prev + byeRuns);
     setExtrasBreakdown((prev) => ({
@@ -2491,7 +2636,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     if (isSuperOver && superOverInnings === 2 && superOverTarget && newTotal >= superOverTarget) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent, { partnership: nextPartnership });
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2503,7 +2648,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     if (!isSuperOver && currentInnings === 2 && targetRuns && newTotal >= targetRuns) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent, { partnership: nextPartnership });
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2523,7 +2668,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     }
 
     if (isOverEnd) {
-      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent);
+      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent, { partnership: nextPartnership });
     } else {
       setLegalBalls(nextLegalBalls);
       const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2539,6 +2684,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         nonStriker: nextNonStriker,
         bowler: updatedBowler,
         battersScorecard: updatedBattersScorecard,
+        partnership: nextPartnership,
         currentOverBalls: updatedBalls,
         commentaryList: [
           { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
@@ -2563,6 +2709,12 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     const newTotal = totalRuns + legByeRuns;
     setTotalRuns(newTotal);
+
+    const nextPartnership = {
+      runs: (partnership?.runs || 0) + legByeRuns,
+      balls: (partnership?.balls || 0) + 1,
+    };
+    setPartnership(nextPartnership);
 
     setExtrasTotal((prev) => prev + legByeRuns);
     setExtrasBreakdown((prev) => ({
@@ -2624,7 +2776,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     if (isSuperOver && superOverInnings === 2 && superOverTarget && newTotal >= superOverTarget) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent, { partnership: nextPartnership });
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2636,7 +2788,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     if (!isSuperOver && currentInnings === 2 && targetRuns && newTotal >= targetRuns) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent, { partnership: nextPartnership });
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2656,7 +2808,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     }
 
     if (isOverEnd) {
-      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent);
+      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent, { partnership: nextPartnership });
     } else {
       setLegalBalls(nextLegalBalls);
       const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2672,6 +2824,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         nonStriker: nextNonStriker,
         bowler: updatedBowler,
         battersScorecard: updatedBattersScorecard,
+        partnership: nextPartnership,
         currentOverBalls: updatedBalls,
         commentaryList: [
           { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
@@ -2698,6 +2851,8 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const newRuns = totalRuns + runsOnWicketBall;
     setTotalWickets(newWickets);
     setTotalRuns(newRuns);
+    const nextPartnership = { runs: 0, balls: 0 };
+    setPartnership(nextPartnership);
 
     const dismissedBatter =
       selectedDismissal === 'Run Out' && selectedRunoutBatter?.name === nonStriker.name
@@ -2894,7 +3049,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     if (isOverEnd) {
       setStriker(activeNonStriker);
       setNonStriker(activeStriker);
-      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, newWickets, updatedBattersScorecard, wicketEvent);
+      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, newWickets, updatedBattersScorecard, wicketEvent, { partnership: nextPartnership });
     } else {
       setLegalBalls(nextLegalBalls);
       updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -2909,6 +3064,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         bowler: updatedBowler,
         battersScorecard: updatedBattersScorecard,
         fallOfWickets: newFallOfWickets,
+        partnership: nextPartnership,
         currentOverBalls: updatedBalls,
         commentaryList: [
           { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
@@ -4649,6 +4805,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
               setCurrentOverBalls([]);
               setPastOvers([]);
               setFallOfWickets([]);
+              setPartnership({ runs: 0, balls: 0 });
               setHistoryStack([]);
 
               const s2 = { ...setupStriker2, runs: 0, balls: 0, fours: 0, sixes: 0 };
@@ -4700,6 +4857,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
                 currentOverBalls: [],
                 pastOvers: [],
                 fallOfWickets: [],
+                partnership: { runs: 0, balls: 0 },
                 striker: s2,
                 nonStriker: ns2,
                 bowler: b2,
@@ -5110,6 +5268,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
               setCurrentOverBalls([]);
               setPastOvers([]);
               setFallOfWickets([]);
+              setPartnership({ runs: 0, balls: 0 });
               setHistoryStack([]);
               setMatchResult(null);
               setMatchTiedData(null);
@@ -5166,6 +5325,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
                 currentOverBalls: [],
                 pastOvers: [],
                 fallOfWickets: [],
+                partnership: { runs: 0, balls: 0 },
                 striker: s,
                 nonStriker: ns,
                 bowler: b,
@@ -5520,6 +5680,103 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
   // =========================================================================
   // MODALS & DRAWERS
   // =========================================================================
+  const buildBroadcastSnapshot = (overrideTeamColors = null) => {
+    const storedMatch = getMatch?.(matchParam?.id);
+    const activeColors = overrideTeamColors || teamColors;
+    const currentOversFormatted = `${currentOverNumber}.${legalBalls}`;
+    if (storedMatch?.liveState) {
+      return {
+        ...storedMatch,
+        teamColors: activeColors,
+        venue: matchParam?.venue || storedMatch.venue || '',
+        tossInfo: tossInfo || storedMatch.tossInfo || '',
+        tournamentName: tournamentName || storedMatch.tournamentName || '',
+        liveState: {
+          ...storedMatch.liveState,
+          teamColors: activeColors,
+          partnership: storedMatch.liveState.partnership || partnership,
+          venue: matchParam?.venue || storedMatch.liveState.venue || '',
+          tossInfo: tossInfo || storedMatch.liveState.tossInfo || '',
+          tournamentName: tournamentName || storedMatch.liveState.tournamentName || '',
+        },
+      };
+    }
+    return {
+      ...matchParam,
+      id: matchParam?.id,
+      status: matchResult ? 'Completed' : 'Live',
+      teamColors: activeColors,
+      venue: matchParam?.venue || '',
+      tossInfo,
+      tournamentName,
+      scoreA: currentInnings === 1 ? `${totalRuns}/${totalWickets}` : (firstInningsSummary ? `${firstInningsSummary.totalRuns}/${firstInningsSummary.totalWickets}` : matchParam?.scoreA || '0/0'),
+      oversA: currentInnings === 1 ? `${currentOversFormatted} Ov` : (firstInningsSummary ? `${firstInningsSummary.overs} Ov` : matchParam?.oversA || '0.0 Ov'),
+      scoreB: currentInnings === 2 ? `${totalRuns}/${totalWickets}` : (matchParam?.scoreB || '-/-'),
+      oversB: currentInnings === 2 ? `${currentOversFormatted} Ov` : (matchParam?.oversB || 'Yet to bat'),
+      liveState: {
+        deliverySequence: deliverySequenceRef.current || 0,
+        updatedAt: Date.now(),
+        teamA,
+        teamB,
+        teamColors: { ...activeColors },
+        currentBattingTeam,
+        currentBowlingTeam,
+        oversPerInnings: totalOversMax,
+        venue: matchParam?.venue || '',
+        format: matchParam?.format || 'T20',
+        tossInfo,
+        tournamentName,
+        currentInnings,
+        totalRuns,
+        totalWickets,
+        legalBalls,
+        currentOverNumber,
+        overs: currentOversFormatted,
+        extrasTotal,
+        extrasBreakdown,
+        targetRuns,
+        striker,
+        nonStriker,
+        bowler,
+        wicketkeeper,
+        partnership: { ...partnership },
+        battersScorecard,
+        bowlerStatsMap,
+        currentOverBalls,
+        pastOvers,
+        fallOfWickets,
+        commentaryList,
+        playingXI_A: playingXI_A.map((p) => ({ id: p.id, name: p.name, role: p.role || 'Player' })),
+        playingXI_B: playingXI_B.map((p) => ({ id: p.id, name: p.name, role: p.role || 'Player' })),
+        firstInningsSummary,
+        secondInningsSummary,
+        isSuperOver,
+        superOverNumber,
+        superOverInnings,
+        superOverTarget,
+        superOverBattingTeam,
+        superOverBowlingTeam,
+        superOverInnings1Summary,
+        superOvers,
+        matchResult,
+        lastEvent: null,
+      },
+    };
+  };
+
+  const handleSelectTeamColor = async (teamKey, hex) => {
+    if (!assertScorerPermission()) return;
+    const nextColors = { ...teamColors, [teamKey]: hex };
+    setTeamColorsState(nextColors);
+    if (matchParam?.id) {
+      await broadcastSyncService.setTeamColors(matchParam.id, nextColors);
+      if (broadcastConfig.apiBaseUrl) {
+        const snapshotPayload = buildBroadcastSnapshot(nextColors);
+        broadcastSyncService.pushSnapshot(matchParam.id, snapshotPayload).catch(() => {});
+      }
+    }
+  };
+
   const handleSaveBroadcastConfig = async () => {
     if (!assertScorerPermission()) return;
     setIsSavingBroadcastConfig(true);
@@ -5531,61 +5788,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       setBroadcastApiUrlInput(nextCfg.apiBaseUrl || '');
 
       if (matchParam?.id && nextCfg.apiBaseUrl) {
-        const storedMatch = getMatch?.(matchParam.id);
-        const currentOversFormatted = `${currentOverNumber}.${legalBalls}`;
-        const snapshotPayload = storedMatch?.liveState
-          ? storedMatch
-          : {
-              ...matchParam,
-              id: matchParam.id,
-              status: matchResult ? 'Completed' : 'Live',
-              scoreA: currentInnings === 1 ? `${totalRuns}/${totalWickets}` : (firstInningsSummary ? `${firstInningsSummary.totalRuns}/${firstInningsSummary.totalWickets}` : matchParam?.scoreA || '0/0'),
-              oversA: currentInnings === 1 ? `${currentOversFormatted} Ov` : (firstInningsSummary ? `${firstInningsSummary.overs} Ov` : matchParam?.oversA || '0.0 Ov'),
-              scoreB: currentInnings === 2 ? `${totalRuns}/${totalWickets}` : (matchParam?.scoreB || '-/-'),
-              oversB: currentInnings === 2 ? `${currentOversFormatted} Ov` : (matchParam?.oversB || 'Yet to bat'),
-              liveState: {
-                deliverySequence: deliverySequenceRef.current || 0,
-                updatedAt: Date.now(),
-                teamA,
-                teamB,
-                currentBattingTeam,
-                currentBowlingTeam,
-                oversPerInnings: totalOversMax,
-                venue: matchParam?.venue || '',
-                format: matchParam?.format || 'T20',
-                currentInnings,
-                totalRuns,
-                totalWickets,
-                legalBalls,
-                currentOverNumber,
-                overs: currentOversFormatted,
-                extrasTotal,
-                extrasBreakdown,
-                targetRuns,
-                striker,
-                nonStriker,
-                bowler,
-                wicketkeeper,
-                battersScorecard,
-                bowlerStatsMap,
-                currentOverBalls,
-                pastOvers,
-                fallOfWickets,
-                commentaryList,
-                firstInningsSummary,
-                secondInningsSummary,
-                isSuperOver,
-                superOverNumber,
-                superOverInnings,
-                superOverTarget,
-                superOverBattingTeam,
-                superOverBowlingTeam,
-                superOverInnings1Summary,
-                superOvers,
-                matchResult,
-                lastEvent: null,
-              },
-            };
+        const snapshotPayload = buildBroadcastSnapshot();
         broadcastSyncService.pushSnapshot(matchParam.id, snapshotPayload).catch(() => {});
       }
       Alert.alert(
@@ -5753,6 +5956,49 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
                         Enter and save a Broadcast Server URL to generate your OBS Overlay link.
                       </Text>
                     )}
+
+                    {/* Team Jersey Color Swatches */}
+                    <View className="mt-3 pt-3 border-t border-[#262626]">
+                      <Text className="text-[#888888] text-[11px] mb-1.5">Team A Color ({teamA})</Text>
+                      <View className="flex-row items-center justify-between mb-2.5">
+                        {TEAM_JERSEY_COLOR_PALETTE.map((swatch) => {
+                          const isSelected = teamColors.teamA === swatch.hex;
+                          return (
+                            <TouchableOpacity
+                              key={`teamA_${swatch.hex}`}
+                              accessibilityLabel={`Team A ${swatch.name}`}
+                              onPress={() => handleSelectTeamColor('teamA', swatch.hex)}
+                              style={{ backgroundColor: swatch.hex }}
+                              className={`w-7 h-7 rounded-full items-center justify-center ${
+                                isSelected ? 'border-2 border-white' : 'border border-black/40 opacity-85'
+                              }`}
+                            >
+                              {isSelected && <Feather name="check" size={12} color="#ffffff" />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+
+                      <Text className="text-[#888888] text-[11px] mb-1.5">Team B Color ({teamB})</Text>
+                      <View className="flex-row items-center justify-between">
+                        {TEAM_JERSEY_COLOR_PALETTE.map((swatch) => {
+                          const isSelected = teamColors.teamB === swatch.hex;
+                          return (
+                            <TouchableOpacity
+                              key={`teamB_${swatch.hex}`}
+                              accessibilityLabel={`Team B ${swatch.name}`}
+                              onPress={() => handleSelectTeamColor('teamB', swatch.hex)}
+                              style={{ backgroundColor: swatch.hex }}
+                              className={`w-7 h-7 rounded-full items-center justify-center ${
+                                isSelected ? 'border-2 border-white' : 'border border-black/40 opacity-85'
+                              }`}
+                            >
+                              {isSelected && <Feather name="check" size={12} color="#ffffff" />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
                   </View>
                 </>
               )}

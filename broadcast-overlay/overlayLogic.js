@@ -5,6 +5,9 @@
  * and under Node ESM unit tests.
  */
 
+export const DEFAULT_TEAM_A_COLOR = '#16a34a';
+export const DEFAULT_TEAM_B_COLOR = '#0284c7';
+
 export function oversToBalls(oversStr) {
   if (oversStr === null || oversStr === undefined || oversStr === '') return 0;
   const clean = String(oversStr).replace(/[^0-9.]/g, '');
@@ -25,9 +28,118 @@ export function parseScore(scoreStr) {
 }
 
 /**
+ * Normalize a hex color string (#rgb or #rrggbb) and compute sRGB relative
+ * luminance so bright jersey colors (e.g. #eab308 gold) receive dark text
+ * (#0a0a0a) and darker jersey colors receive crisp white (#ffffff).
+ */
+export function normalizeHexColor(hex, fallback = DEFAULT_TEAM_A_COLOR) {
+  if (!hex || typeof hex !== 'string') return fallback;
+  let cleaned = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+    cleaned = cleaned
+      .split('')
+      .map((ch) => ch + ch)
+      .join('');
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return fallback;
+  return `#${cleaned.toLowerCase()}`;
+}
+
+export function getContrastTextColor(hex) {
+  const normalized = normalizeHexColor(hex, '#16a34a');
+  const r8 = parseInt(normalized.slice(1, 3), 16) / 255;
+  const g8 = parseInt(normalized.slice(3, 5), 16) / 255;
+  const b8 = parseInt(normalized.slice(5, 7), 16) / 255;
+
+  const toLinear = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const luminance = 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
+
+  return luminance > 0.42 ? '#0a0a0a' : '#ffffff';
+}
+
+/**
+ * Resolve active batting & bowling colors from payload.teamColors, query
+ * overrides (?colorA=...&colorB=...), or defaults, swapping automatically
+ * whenever Team B bats (2nd innings or Super Over).
+ */
+export function resolveTeamColors(payload, params = {}) {
+  const live = payload?.liveState || payload || {};
+  const payloadColors = payload?.teamColors || live.teamColors || {};
+
+  const teamAColor = normalizeHexColor(
+    params?.colorA || payloadColors.teamA,
+    DEFAULT_TEAM_A_COLOR
+  );
+  const teamBColor = normalizeHexColor(
+    params?.colorB || payloadColors.teamB,
+    DEFAULT_TEAM_B_COLOR
+  );
+
+  const teamA = String(live.teamA || payload?.teamA || 'Team A').trim().toLowerCase();
+  const teamB = String(live.teamB || payload?.teamB || 'Team B').trim().toLowerCase();
+  const isSuperOver = Boolean(live.isSuperOver);
+
+  const currentBatting = String(
+    live.currentBattingTeam ||
+      (isSuperOver
+        ? live.superOverBattingTeam
+        : Number(live.currentInnings || 1) === 2
+        ? live.teamB || payload?.teamB
+        : live.teamA || payload?.teamA) ||
+      ''
+  )
+    .trim()
+    .toLowerCase();
+
+  const isTeamBBatting = Boolean(
+    (currentBatting && teamB && currentBatting === teamB && currentBatting !== teamA) ||
+      (!currentBatting && !isSuperOver && Number(live.currentInnings || 1) === 2)
+  );
+
+  const battingColor = isTeamBBatting ? teamBColor : teamAColor;
+  const bowlingColor = isTeamBBatting ? teamAColor : teamBColor;
+
+  return {
+    teamAColor,
+    teamBColor,
+    battingColor,
+    battingContrast: getContrastTextColor(battingColor),
+    bowlingColor,
+    bowlingContrast: getContrastTextColor(bowlingColor),
+  };
+}
+
+/**
+ * Extract or derive current batting partnership { runs, balls }.
+ */
+export function computePartnership(payload) {
+  const live = payload?.liveState || payload || {};
+  const explicit = live.partnership || payload?.partnership;
+  if (explicit && (explicit.runs !== undefined || explicit.balls !== undefined)) {
+    return {
+      runs: Math.max(0, Number(explicit.runs) || 0),
+      balls: Math.max(0, Number(explicit.balls) || 0),
+    };
+  }
+
+  const fows = Array.isArray(live.fallOfWickets) ? live.fallOfWickets : [];
+  if (fows.length === 0 && live.totalRuns !== undefined) {
+    const balls =
+      live.currentOverNumber !== undefined && live.legalBalls !== undefined
+        ? Number(live.currentOverNumber) * 6 + Number(live.legalBalls)
+        : oversToBalls(live.overs);
+    return {
+      runs: Math.max(0, Number(live.totalRuns) || 0),
+      balls: Math.max(0, balls),
+    };
+  }
+
+  return { runs: 0, balls: 0 };
+}
+
+/**
  * Compute cricket match situation (CRR, RRR, projected score, chase equation,
- * and Super Over equation) from the broadcast snapshot emitted by
- * broadcastSyncService.js / LiveScoringScreen.js.
+ * partnership, and Super Over equation).
  */
 export function computeMatchSituation(payload) {
   if (!payload) {
@@ -45,12 +157,16 @@ export function computeMatchSituation(payload) {
       isSuperOver: false,
       superOverNumber: 1,
       superOverInnings: 1,
+      partnership: { runs: 0, balls: 0 },
+      partnershipText: "P'SHIP 0 (0)",
       equationText: 'WAITING FOR MATCH DATA',
     };
   }
 
   const live = payload.liveState || payload;
   const isSuperOver = Boolean(live.isSuperOver);
+  const partnership = computePartnership(payload);
+  const partnershipText = `P'SHIP ${partnership.runs} (${partnership.balls})`;
 
   if (isSuperOver) {
     const superOverNumber = live.superOverNumber ?? 1;
@@ -103,6 +219,8 @@ export function computeMatchSituation(payload) {
         isSuperOver: true,
         superOverNumber,
         superOverInnings,
+        partnership,
+        partnershipText,
         equationText,
       };
     }
@@ -129,6 +247,8 @@ export function computeMatchSituation(payload) {
       isSuperOver: true,
       superOverNumber,
       superOverInnings,
+      partnership,
+      partnershipText,
       equationText,
     };
   }
@@ -193,6 +313,8 @@ export function computeMatchSituation(payload) {
       isSuperOver: false,
       superOverNumber: 1,
       superOverInnings: 1,
+      partnership,
+      partnershipText,
       equationText,
     };
   }
@@ -227,6 +349,8 @@ export function computeMatchSituation(payload) {
     isSuperOver: false,
     superOverNumber: 1,
     superOverInnings: 1,
+    partnership,
+    partnershipText,
     equationText,
   };
 }
@@ -319,7 +443,7 @@ export function createOverlayStateGuard() {
 }
 
 /**
- * Parse overlay query parameters and path (/overlay/:matchId).
+ * Parse overlay or admin query parameters and path (/overlay/:matchId or /admin/:matchId).
  * Accepts either a URL string / Location-like object ({ search, pathname, origin })
  * or positional arguments (searchStr, pathnameStr, originStr).
  */
@@ -353,7 +477,9 @@ export function parseOverlayParams(urlOrLocation = '', pathnameArg = '', originA
   }
 
   const params = new URLSearchParams(searchStr || '');
-  const pathMatch = pathnameStr ? String(pathnameStr).match(/\/overlay\/([^/?#]+)/i) : null;
+  const overlayMatch = pathnameStr ? String(pathnameStr).match(/\/overlay\/([^/?#]+)/i) : null;
+  const adminMatch = pathnameStr ? String(pathnameStr).match(/\/admin\/([^/?#]+)/i) : null;
+  const pathMatch = overlayMatch || adminMatch;
   let matchId = params.get('matchId') || '';
 
   if (!matchId && pathMatch && pathMatch[1]) {
@@ -367,7 +493,11 @@ export function parseOverlayParams(urlOrLocation = '', pathnameArg = '', originA
   const demoParam = params.get('demo');
   const controlsParam = params.get('controls');
   const pitchParam = params.get('pitch');
+  const prematchParam = params.get('prematch');
   const sponsor = String(params.get('sponsor') || '').trim();
+  const sponsorsRaw = String(params.get('sponsors') || '').trim();
+  const colorA = params.get('colorA') ? normalizeHexColor(params.get('colorA'), '') : '';
+  const colorB = params.get('colorB') ? normalizeHexColor(params.get('colorB'), '') : '';
 
   const resolvedOrigin = normalize(
     originStr || (typeof window !== 'undefined' && window.location ? window.location.origin : '')
@@ -389,8 +519,101 @@ export function parseOverlayParams(urlOrLocation = '', pathnameArg = '', originA
     isDemoMode: isDemo,
     showControls: controlsParam !== '0',
     showPitchBg: pitchParam === '1',
+    prematch: prematchParam === '1' ? 'force' : prematchParam === '0' ? 'off' : 'auto',
     sponsor,
+    sponsorsRaw,
+    colorA,
+    colorB,
   };
+}
+
+/**
+ * Parse sponsor configurations from query params (?sponsors=A|B or Name::LogoURL)
+ * and/or payload.sponsors array.
+ */
+export function parseSponsors(params = {}, payload = null) {
+  const results = [];
+  const addEntry = (item) => {
+    if (!item) return;
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (!trimmed) return;
+      const sepIdx = trimmed.indexOf('::');
+      if (sepIdx !== -1) {
+        const name = trimmed.slice(0, sepIdx).trim();
+        const logoUrl = trimmed.slice(sepIdx + 2).trim();
+        if (name || logoUrl) results.push({ name: name || 'SPONSOR', logoUrl });
+      } else {
+        results.push({ name: trimmed, logoUrl: '' });
+      }
+      return;
+    }
+    if (typeof item === 'object') {
+      const name = String(item.name || item.title || '').trim();
+      const logoUrl = String(item.logoUrl || item.logo || '').trim();
+      if (name || logoUrl) results.push({ name: name || 'SPONSOR', logoUrl });
+    }
+  };
+
+  if (params?.sponsorsRaw) {
+    String(params.sponsorsRaw)
+      .split('|')
+      .forEach((seg) => addEntry(seg));
+  } else if (params?.sponsor) {
+    addEntry(params.sponsor);
+  }
+
+  if (results.length === 0) {
+    const live = payload?.liveState || payload || {};
+    const payloadSponsors = payload?.sponsors || live?.sponsors;
+    if (Array.isArray(payloadSponsors)) {
+      payloadSponsors.forEach((entry) => addEntry(entry));
+    }
+  }
+
+  return results;
+}
+
+export function getNextSponsorIndex(currentIndex, totalCount) {
+  if (!totalCount || totalCount <= 0) return 0;
+  return (Math.max(0, Number(currentIndex) || 0) + 1) % totalCount;
+}
+
+/**
+ * Determine whether the Pre-Match Fixture Slate should display automatically.
+ */
+export function shouldShowPrematchCard(payload, params = {}) {
+  if (params?.prematch === 'off') return false;
+  if (params?.prematch === 'force') return true;
+  if (!payload) return false;
+
+  const live = payload.liveState || payload;
+  const statusLower = String(payload.status || live.status || '').toLowerCase();
+  if (statusLower === 'scheduled' || statusLower === 'upcoming') {
+    return true;
+  }
+  if (statusLower === 'completed' || Boolean(live.matchResult || payload.matchResult)) {
+    return false;
+  }
+  if (Boolean(live.isSuperOver) || Number(live.currentInnings || 1) === 2) {
+    return false;
+  }
+
+  const oversStr = String(live.overs || `${live.currentOverNumber ?? 0}.${live.legalBalls ?? 0}`);
+  const ballsBowled = oversToBalls(oversStr);
+  const totalRuns = Number(live.totalRuns || 0);
+  const totalWickets = Number(live.totalWickets || 0);
+  const currentBalls = Array.isArray(live.currentOverBalls) ? live.currentOverBalls : [];
+  const pastOvers = Array.isArray(live.pastOvers) ? live.pastOvers : [];
+
+  return (
+    ballsBowled === 0 &&
+    totalRuns === 0 &&
+    totalWickets === 0 &&
+    currentBalls.length === 0 &&
+    pastOvers.length === 0 &&
+    !live.lastEvent
+  );
 }
 
 /**
@@ -420,4 +643,65 @@ export function classifyBallPill(ball) {
     return { label: '4', variant: 'four' };
   }
   return { label, variant: 'run' };
+}
+
+/**
+ * Build 6 circular over ball indicators (filled circles for bowled balls +
+ * hollow rings for remaining legal balls in the 6-ball over).
+ */
+export function buildOverBallIndicators(currentOverBalls = []) {
+  const list = Array.isArray(currentOverBalls) ? currentOverBalls : [];
+  let legalCount = 0;
+
+  const balls = list.map((b) => {
+    const classified = classifyBallPill(b);
+    const lowerType = String(b?.type || '').toLowerCase();
+    const isExtraNonLegal =
+      b?.isLegal === false ||
+      lowerType === 'wide' ||
+      lowerType === 'no-ball' ||
+      lowerType === 'noball' ||
+      classified.variant === 'wide' ||
+      classified.variant === 'noball';
+
+    if (!isExtraNonLegal) {
+      legalCount += 1;
+    }
+
+    return {
+      label: classified.label === '0' ? '•' : classified.label,
+      variant: classified.variant,
+      isFilled: true,
+    };
+  });
+
+  const remainingHollow = Math.max(0, 6 - legalCount);
+  return { balls, remainingHollow, legalCount };
+}
+
+/**
+ * Validate & normalize an operator command sent from admin.html or backend.
+ */
+export const ALLOWED_OVERLAY_MODES = new Set([
+  'LIVE',
+  'PREMATCH',
+  'SCORECARD',
+  'BOWLING',
+  'LINEUPS',
+  'BREAK',
+]);
+
+export function normalizeAdminCommand(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const mode = String(raw.mode || raw.type || 'LIVE').trim().toUpperCase();
+  if (!ALLOWED_OVERLAY_MODES.has(mode)) return null;
+
+  return {
+    id: String(raw.id || `cmd_${raw.timestamp || Date.now()}_${mode}`),
+    mode,
+    headline: String(raw.headline || '').trim(),
+    subtext: String(raw.subtext || '').trim(),
+    innings: raw.innings ? Number(raw.innings) : null,
+    timestamp: Number(raw.timestamp || Date.now()),
+  };
 }

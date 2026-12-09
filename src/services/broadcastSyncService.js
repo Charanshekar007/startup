@@ -12,6 +12,8 @@ import {
   BROADCAST_CONFIG_STORAGE_KEY,
   BROADCAST_API_URL_STORAGE_KEY,
   BROADCAST_OVERLAY_URL_STORAGE_KEY,
+  BROADCAST_TEAM_COLORS_STORAGE_PREFIX,
+  DEFAULT_TEAM_COLORS,
 } from '../config/broadcastConfig.js';
 
 const AsyncStorage = AsyncStorageRaw?.default || AsyncStorageRaw;
@@ -27,7 +29,8 @@ let cachedConfig = {
 };
 let configLoaded = false;
 
-// Per-match sync state & single-slot latest-snapshot queue
+// Per-match jersey color cache & broadcast sync state
+const teamColorsCache = new Map(); // matchId -> { teamA, teamB }
 const syncStatusMap = new Map(); // matchId -> { status, lastSyncedAt, lastError }
 const statusSubscribers = new Map(); // matchId -> Set<Function>
 const pendingSnapshots = new Map(); // matchId -> latest matchData
@@ -142,6 +145,44 @@ export async function setBroadcastConfig({ apiBaseUrl, overlayBaseUrl } = {}) {
   return { ...nextConfig };
 }
 
+export async function getTeamColors(matchId) {
+  if (!matchId) return { ...DEFAULT_TEAM_COLORS };
+  if (teamColorsCache.has(matchId)) {
+    return { ...teamColorsCache.get(matchId) };
+  }
+  try {
+    const raw = await AsyncStorage.getItem(`${BROADCAST_TEAM_COLORS_STORAGE_PREFIX}${matchId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const colors = {
+        teamA: parsed?.teamA || DEFAULT_TEAM_COLORS.teamA,
+        teamB: parsed?.teamB || DEFAULT_TEAM_COLORS.teamB,
+      };
+      teamColorsCache.set(matchId, colors);
+      return { ...colors };
+    }
+  } catch (err) {}
+  return { ...DEFAULT_TEAM_COLORS };
+}
+
+export async function setTeamColors(matchId, colors = {}) {
+  const current = await getTeamColors(matchId);
+  const nextColors = {
+    teamA: colors.teamA || current.teamA || DEFAULT_TEAM_COLORS.teamA,
+    teamB: colors.teamB || current.teamB || DEFAULT_TEAM_COLORS.teamB,
+  };
+  if (matchId) {
+    teamColorsCache.set(matchId, nextColors);
+    try {
+      await AsyncStorage.setItem(
+        `${BROADCAST_TEAM_COLORS_STORAGE_PREFIX}${matchId}`,
+        JSON.stringify(nextColors)
+      );
+    } catch (err) {}
+  }
+  return { ...nextColors };
+}
+
 export function getOverlayUrl(matchId, configOverride = null) {
   if (!matchId) return '';
   const cfg = configOverride || cachedConfig;
@@ -177,6 +218,32 @@ export function subscribeSyncStatus(matchId, callback) {
 
 async function executePush(matchId, matchData, apiBaseUrl) {
   const endpoint = `${apiBaseUrl}/api/matches/${matchId}/state`;
+  const storedColors = await getTeamColors(matchId);
+  const teamColors =
+    matchData?.teamColors ||
+    matchData?.liveState?.teamColors ||
+    storedColors;
+
+  const venue = matchData?.venue || matchData?.liveState?.venue || '';
+  const tossInfo =
+    matchData?.tossInfo ||
+    matchData?.liveState?.tossInfo ||
+    (matchData?.tossWinner
+      ? `${matchData.tossWinner} won the toss and elected to ${matchData.decision || 'Bat'}`
+      : '');
+  const tournamentName =
+    matchData?.tournamentName || matchData?.liveState?.tournamentName || '';
+
+  const enrichedLiveState = matchData?.liveState
+    ? {
+        ...matchData.liveState,
+        teamColors,
+        ...(venue ? { venue } : {}),
+        ...(tossInfo ? { tossInfo } : {}),
+        ...(tournamentName ? { tournamentName } : {}),
+      }
+    : matchData?.liveState;
+
   const payload = {
     matchId,
     updatedAt: Date.now(),
@@ -187,7 +254,11 @@ async function executePush(matchId, matchData, apiBaseUrl) {
     scoreB: matchData?.scoreB,
     oversB: matchData?.oversB,
     matchSituationText: matchData?.matchSituationText,
-    liveState: matchData?.liveState,
+    teamColors,
+    venue,
+    tossInfo,
+    tournamentName,
+    liveState: enrichedLiveState,
   };
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -280,6 +351,8 @@ export async function pushSnapshot(matchId, matchData) {
 export const broadcastSyncService = {
   getBroadcastConfig,
   setBroadcastConfig,
+  getTeamColors,
+  setTeamColors,
   getOverlayUrl,
   pushSnapshot,
   subscribeSyncStatus,
