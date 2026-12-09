@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import AsyncStorageRaw from '@react-native-async-storage/async-storage';
+import { broadcastSyncService } from '../services/broadcastSyncService';
 
 const AsyncStorage = AsyncStorageRaw?.default || AsyncStorageRaw;
 const MATCHES_STORAGE_KEY = '@sports_app_matches_v2';
@@ -161,6 +162,9 @@ export const MatchProvider = ({ children }) => {
 
       // Immediately notify real-time subscribers
       notifyMatchSubscribers(matchId, updatedMatchObj);
+
+      // Non-blocking broadcast replication (never awaits network latency)
+      broadcastSyncService.pushSnapshot(matchId, updatedMatchObj).catch(() => {});
 
       // If this match belongs to a tournament, sync result and recalculate standings/progression
       if (updatedMatchObj && updatedMatchObj.tournamentId && updatedMatchObj.fixtureId) {

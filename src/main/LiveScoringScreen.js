@@ -10,6 +10,8 @@ import {
   Alert,
   AppState,
   BackHandler,
+  Share,
+  Platform,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons, Ionicons, FontAwesome5, MaterialIcons } from '@expo/vector-icons';
@@ -20,6 +22,7 @@ import { isMatchFollowed, toggleFollowMatch } from '../services/followService';
 import { useAuthStore } from '../store/authStore';
 import { CURRENT_MOCK_USER } from '../data/mockPlayers';
 import { tournamentService } from '../services/tournamentService';
+import { broadcastSyncService } from '../services/broadcastSyncService';
 
 // Strike rate calculation helper
 const getSR = (runs, balls) => {
@@ -401,6 +404,12 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     if (liveState.firstInningsSummary !== undefined) setFirstInningsSummary(liveState.firstInningsSummary);
     if (liveState.secondInningsSummary !== undefined) setSecondInningsSummary(liveState.secondInningsSummary);
     if (liveState.isSuperOver !== undefined) setIsSuperOver(liveState.isSuperOver);
+    if (liveState.superOverNumber !== undefined) setSuperOverNumber(liveState.superOverNumber);
+    if (liveState.superOverInnings !== undefined) setSuperOverInnings(liveState.superOverInnings);
+    if (liveState.superOverTarget !== undefined) setSuperOverTarget(liveState.superOverTarget);
+    if (liveState.superOverBattingTeam !== undefined) setSuperOverBattingTeam(liveState.superOverBattingTeam);
+    if (liveState.superOverBowlingTeam !== undefined) setSuperOverBowlingTeam(liveState.superOverBowlingTeam);
+    if (liveState.superOverInnings1Summary !== undefined) setSuperOverInnings1Summary(liveState.superOverInnings1Summary);
     if (liveState.superOvers) setSuperOvers(liveState.superOvers);
     if (liveState.matchResult || fullMatch?.matchResult || isCompletedUpdate) {
       const res =
@@ -506,14 +515,45 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     const snapInn1Summary = overrides.firstInningsSummary !== undefined ? overrides.firstInningsSummary : firstInningsSummary;
     const snapInn2Summary = overrides.secondInningsSummary !== undefined ? overrides.secondInningsSummary : secondInningsSummary;
     const snapIsSuperOver = overrides.isSuperOver !== undefined ? overrides.isSuperOver : isSuperOver;
+    const snapSuperOverNumber = overrides.superOverNumber !== undefined ? overrides.superOverNumber : superOverNumber;
+    const snapSuperOverInnings = overrides.superOverInnings !== undefined ? overrides.superOverInnings : superOverInnings;
+    const snapSuperOverTarget = overrides.superOverTarget !== undefined ? overrides.superOverTarget : superOverTarget;
+    const snapSuperOverBattingTeam = overrides.superOverBattingTeam || superOverBattingTeam;
+    const snapSuperOverBowlingTeam = overrides.superOverBowlingTeam || superOverBowlingTeam;
+    const snapSuperOverInnings1Summary = overrides.superOverInnings1Summary !== undefined ? overrides.superOverInnings1Summary : superOverInnings1Summary;
     const snapSuperOvers = overrides.superOvers !== undefined ? overrides.superOvers : superOvers;
     const snapMatchResult = overrides.matchResult !== undefined ? overrides.matchResult : matchResult;
+    const snapCurrentBattingTeam = overrides.currentBattingTeam ?? (
+      snapIsSuperOver
+        ? snapSuperOverBattingTeam
+        : (snapInnings === 1 ? firstInningsBattingTeam : firstInningsBowlingTeam)
+    );
+    const snapCurrentBowlingTeam = overrides.currentBowlingTeam ?? (
+      snapIsSuperOver
+        ? snapSuperOverBowlingTeam
+        : (snapInnings === 1 ? firstInningsBowlingTeam : firstInningsBattingTeam)
+    );
+    const snapLastEvent = overrides.lastEvent
+      ? {
+          id: overrides.lastEvent.id || `evt_${currentSeq}_${Date.now()}`,
+          type: overrides.lastEvent.type,
+          label: overrides.lastEvent.label,
+          runs: overrides.lastEvent.runs ?? 0,
+        }
+      : null;
 
     const oversFormatted = `${snapCurrentOverNumber}.${snapLegalBalls}`;
 
     const liveState = {
       deliverySequence: currentSeq,
       updatedAt: Date.now(),
+      teamA,
+      teamB,
+      currentBattingTeam: snapCurrentBattingTeam,
+      currentBowlingTeam: snapCurrentBowlingTeam,
+      oversPerInnings: totalOversMax,
+      venue: matchParam?.venue || '',
+      format: matchParam?.format || 'T20',
       currentInnings: snapInnings,
       totalRuns: snapRuns,
       totalWickets: snapWickets,
@@ -537,8 +577,15 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       firstInningsSummary: snapInn1Summary ? JSON.parse(JSON.stringify(snapInn1Summary)) : null,
       secondInningsSummary: snapInn2Summary ? JSON.parse(JSON.stringify(snapInn2Summary)) : null,
       isSuperOver: snapIsSuperOver,
+      superOverNumber: snapSuperOverNumber,
+      superOverInnings: snapSuperOverInnings,
+      superOverTarget: snapSuperOverTarget,
+      superOverBattingTeam: snapSuperOverBattingTeam,
+      superOverBowlingTeam: snapSuperOverBowlingTeam,
+      superOverInnings1Summary: snapSuperOverInnings1Summary ? JSON.parse(JSON.stringify(snapSuperOverInnings1Summary)) : null,
       superOvers: snapSuperOvers ? JSON.parse(JSON.stringify(snapSuperOvers)) : [],
       matchResult: snapMatchResult ? JSON.parse(JSON.stringify(snapMatchResult)) : null,
+      lastEvent: snapLastEvent,
     };
 
     let scoreA = matchParam.scoreA || '0/0';
@@ -565,9 +612,9 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       const needed = snapTargetRuns - snapRuns;
       if (needed > 0) {
         const remainingBalls = Math.max(0, totalOversMax * 6 - (snapCurrentOverNumber * 6 + snapLegalBalls));
-        statusText = `${currentBattingTeam} need ${needed} runs from ${remainingBalls} balls`;
+        statusText = `${snapCurrentBattingTeam} need ${needed} runs from ${remainingBalls} balls`;
       } else {
-        statusText = `${currentBattingTeam} won!`;
+        statusText = `${snapCurrentBattingTeam} won!`;
       }
     } else if (snapInnings === 1) {
       statusText = `${firstInningsBattingTeam} batting (${scoreA}, ${oversA})`;
@@ -602,8 +649,35 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
   const [showLegByeDrawer, setShowLegByeDrawer] = useState(false);
   const [showExtrasDrawer, setShowExtrasDrawer] = useState(false);
 
-  // History stack for Undo
+  // History stack for Undo & deferred replacement delivery for Edit Last Ball
   const [historyStack, setHistoryStack] = useState([]);
+  const [pendingEditDelivery, setPendingEditDelivery] = useState(null);
+
+  // Scorer Broadcast & OBS Overlay Sync State
+  const [broadcastSync, setBroadcastSync] = useState({ status: 'idle', lastSyncedAt: null, lastError: null });
+  const [broadcastConfig, setBroadcastConfigState] = useState({ apiBaseUrl: '', overlayBaseUrl: '' });
+  const [broadcastApiUrlInput, setBroadcastApiUrlInput] = useState('');
+  const [isSavingBroadcastConfig, setIsSavingBroadcastConfig] = useState(false);
+
+  useEffect(() => {
+    let isActive = true;
+    broadcastSyncService.getBroadcastConfig().then((cfg) => {
+      if (!isActive) return;
+      setBroadcastConfigState(cfg);
+      setBroadcastApiUrlInput(cfg.apiBaseUrl || '');
+    }).catch(() => {});
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!matchParam?.id) return;
+    const unsub = broadcastSyncService.subscribeSyncStatus(matchParam.id, setBroadcastSync);
+    return () => {
+      unsub();
+    };
+  }, [matchParam?.id]);
 
   // Active sub-screen/modal state
   const [currentScreen, setCurrentScreen] = useState(
@@ -766,12 +840,8 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     ]);
   };
 
-  const handleUndo = () => {
-    if (!assertScorerPermission()) return;
-    if (historyStack.length === 0) {
-      Alert.alert('No Undo History', 'You have reached the beginning of this scoring session.');
-      return;
-    }
+  const restorePreviousStateQuietly = () => {
+    if (historyStack.length === 0) return null;
     const previousState = historyStack[historyStack.length - 1];
     setHistoryStack((prev) => prev.slice(0, -1));
 
@@ -824,6 +894,17 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     if (previousState.targetRuns !== undefined) setTargetRuns(previousState.targetRuns);
     if (previousState.currentInnings !== undefined) setCurrentInnings(previousState.currentInnings);
 
+    return previousState;
+  };
+
+  const handleUndo = () => {
+    if (!assertScorerPermission()) return;
+    const previousState = restorePreviousStateQuietly();
+    if (!previousState) {
+      Alert.alert('No Undo History', 'You have reached the beginning of this scoring session.');
+      return;
+    }
+
     persistLiveDelivery({
       totalRuns: previousState.totalRuns,
       totalWickets: previousState.totalWickets,
@@ -857,10 +938,29 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       superOvers: previousState.superOvers || [],
       targetRuns: previousState.targetRuns,
       currentInnings: previousState.currentInnings,
+      lastEvent: { type: 'UNDO', label: 'UNDO', runs: 0 },
     });
 
     setCurrentScreen('MAIN');
   };
+
+  // Apply deferred replacement delivery after restorePreviousStateQuietly commits
+  useEffect(() => {
+    if (!pendingEditDelivery) return;
+    const action = pendingEditDelivery;
+    setPendingEditDelivery(null);
+    if (action.type === 'RUN') {
+      handleScoreRuns(action.value);
+    } else if (action.type === 'WIDE') {
+      handleScoreWide(action.value ?? 0);
+    } else if (action.type === 'NOBALL') {
+      handleScoreNoBallRuns(action.value ?? 0);
+    } else if (action.type === 'BYE') {
+      handleScoreBye(action.value ?? 1);
+    } else if (action.type === 'LEGBYE') {
+      handleScoreLegBye(action.value ?? 1);
+    }
+  }, [pendingEditDelivery]);
 
   // Helper to update current striker's stats in scorecard
   const updateStrikerInScorecard = (updated) => {
@@ -928,6 +1028,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       bowlerStatsMap: summary.bowlers,
       fallOfWickets: summary.fallOfWickets,
       pastOvers: summary.pastOvers,
+      lastEvent: { type: 'INNINGS_END', label: 'INNINGS BREAK', runs: 0 },
     });
 
     setCurrentScreen('INNINGS_SUMMARY');
@@ -1286,6 +1387,11 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     setMatchResult(finalResult);
 
     if (updateMatch && matchParam?.id) {
+      deliverySequenceRef.current = (deliverySequenceRef.current || 0) + 1;
+      const finalSeq = deliverySequenceRef.current;
+      const finalTotalRuns = finalRuns !== undefined ? finalRuns : totalRuns;
+      const finalTotalWickets = finalWickets !== undefined ? finalWickets : totalWickets;
+      const finalOversStr = finalOversDecimal || `${currentOverNumber}.${legalBalls}`;
       updateMatch(matchParam.id, {
         status: 'Completed',
         winner: finalResult.winner,
@@ -1306,23 +1412,46 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         playingXI_B: matchParam?.playingXI_B || playingXI_B,
         matchResult: finalResult,
         liveState: {
-          deliverySequence: (deliverySequenceRef.current || 0) + 1,
+          deliverySequence: finalSeq,
           updatedAt: Date.now(),
+          teamA,
+          teamB,
+          currentBattingTeam,
+          currentBowlingTeam,
+          oversPerInnings: totalOversMax,
+          venue: matchParam?.venue || '',
+          format: matchParam?.format || 'T20',
           matchResult: finalResult,
           status: 'Completed',
           currentInnings,
-          totalRuns: finalRuns !== undefined ? finalRuns : totalRuns,
-          totalWickets: finalWickets !== undefined ? finalWickets : totalWickets,
+          totalRuns: finalTotalRuns,
+          totalWickets: finalTotalWickets,
           legalBalls,
           currentOverNumber,
+          overs: finalOversStr,
           striker,
           nonStriker,
           bowler,
+          wicketkeeper,
           firstInningsSummary: inn1,
           secondInningsSummary: inn2,
+          isSuperOver,
+          superOverNumber,
+          superOverInnings,
+          superOverTarget,
+          superOverBattingTeam,
+          superOverBowlingTeam,
+          superOverInnings1Summary: superOverInnings1Summary ? JSON.parse(JSON.stringify(superOverInnings1Summary)) : null,
+          superOvers: finalResult.superOvers || [],
           commentaryList,
           battersScorecard: customBatters || battersScorecard,
           bowlerStatsMap: inn2Bowlers,
+          lastEvent: {
+            id: `evt_${finalSeq}_${Date.now()}`,
+            type: 'MATCH_END',
+            label: 'MATCH RESULT',
+            runs: 0,
+          },
         },
       });
     }
@@ -1454,6 +1583,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     currentRuns = totalRuns,
     currentWickets = totalWickets,
     currentBatters = battersScorecard,
+    lastEvent = null,
   ) => {
     const finishedOverNumber = currentOverNumber + 1;
     const overRuns = finishedBalls.reduce((acc, b) => acc + (b.runs || 0), 0);
@@ -1562,6 +1692,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         maidens: isMaiden ? finishedBowler.maidens + 1 : finishedBowler.maidens,
       },
       battersScorecard: currentBatters,
+      lastEvent,
     });
   };
 
@@ -1675,10 +1806,16 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       }
     }
 
+    const deliveryEvent = {
+      type: runs === 4 ? 'FOUR' : runs === 6 ? 'SIX' : 'RUN',
+      label: runs === 4 ? 'FOUR' : runs === 6 ? 'SIX' : `${runs} RUN${runs === 1 ? '' : 'S'}`,
+      runs,
+    };
+
     // Check target chase in Super Over chasing innings
     if (isSuperOver && superOverInnings === 2 && superOverTarget && newRuns >= superOverTarget) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard);
+        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent);
       } else {
         setLegalBalls(nextLegalBalls);
         updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -1691,7 +1828,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     // Check target chase in normal 2nd innings
     if (!isSuperOver && currentInnings === 2 && targetRuns && newRuns >= targetRuns) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard);
+        completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent);
       } else {
         setLegalBalls(nextLegalBalls);
         updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -1711,7 +1848,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     }
 
     if (isOverEnd) {
-      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard);
+      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, totalWickets, updatedBattersScorecard, deliveryEvent);
     } else {
       setLegalBalls(nextLegalBalls);
       updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -1730,6 +1867,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           ...commentaryList,
         ],
         battersScorecard: updatedBattersScorecard,
+        lastEvent: deliveryEvent,
       });
     }
   };
@@ -1843,6 +1981,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
         ...commentaryList,
       ],
+      lastEvent: { type: 'NOBALL', label: 'NO BALL', runs: teamRunsToAdd },
     });
   };
 
@@ -1939,6 +2078,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
         ...commentaryList,
       ],
+      lastEvent: { type: 'NOBALL', label: 'NO BALL', runs: teamRunsToAdd },
     });
   };
 
@@ -2035,6 +2175,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
         ...commentaryList,
       ],
+      lastEvent: { type: 'NOBALL', label: 'NO BALL', runs: teamRunsToAdd },
     });
   };
 
@@ -2190,6 +2331,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
         ...commentaryList,
       ],
+      lastEvent: { type: 'WICKET', label: 'WICKET', runs: teamRunsToAdd },
     });
   };
 
@@ -2270,6 +2412,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
         { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
         ...commentaryList,
       ],
+      lastEvent: { type: 'WIDE', label: 'WIDE', runs: wideRuns },
     });
   };
 
@@ -2344,9 +2487,11 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     setStriker(nextStriker);
     setNonStriker(nextNonStriker);
 
+    const byeEvent = { type: 'BYE', label: 'BYE', runs: byeRuns };
+
     if (isSuperOver && superOverInnings === 2 && superOverTarget && newTotal >= superOverTarget) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent);
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2358,7 +2503,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     if (!isSuperOver && currentInnings === 2 && targetRuns && newTotal >= targetRuns) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent);
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2378,7 +2523,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     }
 
     if (isOverEnd) {
-      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard);
+      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, byeEvent);
     } else {
       setLegalBalls(nextLegalBalls);
       const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2399,6 +2544,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
           ...commentaryList,
         ],
+        lastEvent: byeEvent,
       });
     }
   };
@@ -2474,9 +2620,11 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     setStriker(nextStriker);
     setNonStriker(nextNonStriker);
 
+    const legByeEvent = { type: 'LEGBYE', label: 'LEG BYE', runs: legByeRuns };
+
     if (isSuperOver && superOverInnings === 2 && superOverTarget && newTotal >= superOverTarget) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent);
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2488,7 +2636,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
 
     if (!isSuperOver && currentInnings === 2 && targetRuns && newTotal >= targetRuns) {
       if (isOverEnd) {
-        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard);
+        completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent);
       } else {
         setLegalBalls(nextLegalBalls);
         const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2508,7 +2656,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
     }
 
     if (isOverEnd) {
-      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard);
+      completeOverAndPromptNextBowler(updatedBalls, bowler, newTotal, totalWickets, updatedBattersScorecard, legByeEvent);
     } else {
       setLegalBalls(nextLegalBalls);
       const updatedBowler = { ...bowler, overs: `${currentOverNumber}.${nextLegalBalls}` };
@@ -2529,6 +2677,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
           ...commentaryList,
         ],
+        lastEvent: legByeEvent,
       });
     }
   };
@@ -2740,10 +2889,12 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
       setNonStriker(newBatterObj);
     }
 
+    const wicketEvent = { type: 'WICKET', label: 'WICKET', runs: runsOnWicketBall };
+
     if (isOverEnd) {
       setStriker(activeNonStriker);
       setNonStriker(activeStriker);
-      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, newWickets, updatedBattersScorecard);
+      completeOverAndPromptNextBowler(updatedBalls, updatedBowler, newRuns, newWickets, updatedBattersScorecard, wicketEvent);
     } else {
       setLegalBalls(nextLegalBalls);
       updatedBowler.overs = `${currentOverNumber}.${nextLegalBalls}`;
@@ -2763,6 +2914,7 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           { id: `c_${Date.now()}_${Math.random()}`, over: overDisplay, text: commDesc },
           ...commentaryList,
         ],
+        lastEvent: wicketEvent,
       });
     }
 
@@ -2812,6 +2964,31 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
           </Text>
         </View>
         <View className="flex-row items-center">
+          {isAuthorizedScorer && !isSpectatorMode && Boolean(broadcastConfig.apiBaseUrl) && (
+            broadcastSync?.status === 'synced' || broadcastSync?.status === 'retrying' || broadcastSync?.status === 'syncing'
+          ) && (
+            <TouchableOpacity
+              onPress={() => setShowSettingsModal(true)}
+              className={`flex-row items-center px-2 py-1 rounded-full border mr-2 ${
+                broadcastSync?.status === 'synced'
+                  ? 'bg-[#0c2317] border-[#22c55e]/50'
+                  : 'bg-[#2a1f0b] border-[#f59e0b]/50'
+              }`}
+            >
+              <View
+                className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
+                  broadcastSync?.status === 'synced' ? 'bg-[#22c55e]' : 'bg-[#f59e0b]'
+                }`}
+              />
+              <Text
+                className={`text-[9px] font-extrabold tracking-wider ${
+                  broadcastSync?.status === 'synced' ? 'text-[#22c55e]' : 'text-[#f59e0b]'
+                }`}
+              >
+                {broadcastSync?.status === 'synced' ? 'OBS LIVE' : 'RETRYING'}
+              </Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity onPress={handleToggleFollow} className="p-1 mr-2">
             <MaterialCommunityIcons
               name={isMatchSavedFollowed ? 'star' : 'star-outline'}
@@ -5343,90 +5520,309 @@ export default function LiveScoringScreen({ navigation: navProp, route: routePro
   // =========================================================================
   // MODALS & DRAWERS
   // =========================================================================
-  const renderSettingsModal = () => (
-    <Modal visible={showSettingsModal} transparent animationType="slide">
-      <View className="flex-1 bg-black/75 justify-end">
-        <View style={{ paddingBottom: Math.max(20, bottomInset + 12) }} className="bg-[#121212] border-t border-[#222222] rounded-t-3xl p-5">
-          <View className="flex-row justify-between items-center pb-3 border-b border-[#222222] mb-3">
-            <Text className="text-white text-base font-bold">Match Settings</Text>
-            <TouchableOpacity onPress={() => setShowSettingsModal(false)}>
-              <Feather name="x" size={20} color="#fff" />
-            </TouchableOpacity>
-          </View>
-          {isAuthorizedScorer && (
-            <>
+  const handleSaveBroadcastConfig = async () => {
+    if (!assertScorerPermission()) return;
+    setIsSavingBroadcastConfig(true);
+    try {
+      const nextCfg = await broadcastSyncService.setBroadcastConfig({
+        apiBaseUrl: broadcastApiUrlInput,
+      });
+      setBroadcastConfigState(nextCfg);
+      setBroadcastApiUrlInput(nextCfg.apiBaseUrl || '');
+
+      if (matchParam?.id && nextCfg.apiBaseUrl) {
+        const storedMatch = getMatch?.(matchParam.id);
+        const currentOversFormatted = `${currentOverNumber}.${legalBalls}`;
+        const snapshotPayload = storedMatch?.liveState
+          ? storedMatch
+          : {
+              ...matchParam,
+              id: matchParam.id,
+              status: matchResult ? 'Completed' : 'Live',
+              scoreA: currentInnings === 1 ? `${totalRuns}/${totalWickets}` : (firstInningsSummary ? `${firstInningsSummary.totalRuns}/${firstInningsSummary.totalWickets}` : matchParam?.scoreA || '0/0'),
+              oversA: currentInnings === 1 ? `${currentOversFormatted} Ov` : (firstInningsSummary ? `${firstInningsSummary.overs} Ov` : matchParam?.oversA || '0.0 Ov'),
+              scoreB: currentInnings === 2 ? `${totalRuns}/${totalWickets}` : (matchParam?.scoreB || '-/-'),
+              oversB: currentInnings === 2 ? `${currentOversFormatted} Ov` : (matchParam?.oversB || 'Yet to bat'),
+              liveState: {
+                deliverySequence: deliverySequenceRef.current || 0,
+                updatedAt: Date.now(),
+                teamA,
+                teamB,
+                currentBattingTeam,
+                currentBowlingTeam,
+                oversPerInnings: totalOversMax,
+                venue: matchParam?.venue || '',
+                format: matchParam?.format || 'T20',
+                currentInnings,
+                totalRuns,
+                totalWickets,
+                legalBalls,
+                currentOverNumber,
+                overs: currentOversFormatted,
+                extrasTotal,
+                extrasBreakdown,
+                targetRuns,
+                striker,
+                nonStriker,
+                bowler,
+                wicketkeeper,
+                battersScorecard,
+                bowlerStatsMap,
+                currentOverBalls,
+                pastOvers,
+                fallOfWickets,
+                commentaryList,
+                firstInningsSummary,
+                secondInningsSummary,
+                isSuperOver,
+                superOverNumber,
+                superOverInnings,
+                superOverTarget,
+                superOverBattingTeam,
+                superOverBowlingTeam,
+                superOverInnings1Summary,
+                superOvers,
+                matchResult,
+                lastEvent: null,
+              },
+            };
+        broadcastSyncService.pushSnapshot(matchParam.id, snapshotPayload).catch(() => {});
+      }
+      Alert.alert(
+        'Broadcast Settings Saved',
+        nextCfg.apiBaseUrl
+          ? 'Broadcast server URL updated and live snapshot queued.'
+          : 'Broadcast sync disabled (server URL cleared).'
+      );
+    } catch (err) {
+      Alert.alert('Save Failed', 'Could not save broadcast server URL.');
+    } finally {
+      setIsSavingBroadcastConfig(false);
+    }
+  };
+
+  const handleShareOverlayUrl = async (overlayUrl) => {
+    if (!overlayUrl) return;
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(overlayUrl);
+        Alert.alert('Copied', 'OBS Overlay URL copied to clipboard.');
+        return;
+      }
+      await Share.share({
+        message: overlayUrl,
+        title: 'OBS Scoreboard Overlay URL',
+      });
+    } catch (err) {
+      Alert.alert('Share Failed', 'Unable to share or copy the OBS Overlay URL.');
+    }
+  };
+
+  const renderSettingsModal = () => {
+    const generatedOverlayUrl = broadcastSyncService.getOverlayUrl(matchParam?.id, broadcastConfig);
+    return (
+      <Modal visible={showSettingsModal} transparent animationType="slide">
+        <View className="flex-1 bg-black/75 justify-end">
+          <View style={{ paddingBottom: Math.max(20, bottomInset + 12), maxHeight: '88%' }} className="bg-[#121212] border-t border-[#222222] rounded-t-3xl p-5">
+            <View className="flex-row justify-between items-center pb-3 border-b border-[#222222] mb-3">
+              <Text className="text-white text-base font-bold">Match Settings</Text>
+              <TouchableOpacity onPress={() => setShowSettingsModal(false)}>
+                <Feather name="x" size={20} color="#fff" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {isAuthorizedScorer && (
+                <>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowSettingsModal(false);
+                      setCurrentScreen('END_INNINGS_REASON');
+                    }}
+                    className="p-4 bg-[#181818] rounded-xl mb-3 flex-row justify-between items-center"
+                  >
+                    <Text className="text-white text-sm font-bold">Declare / Conclude Innings</Text>
+                    <Feather name="chevron-right" size={16} color="#888" />
+                  </TouchableOpacity>
+                  {!isSuperOver && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setShowSettingsModal(false);
+                        const tiedRuns = firstInningsSummary?.totalRuns || 150;
+                        handleMatchTied(tiedRuns, totalWickets, `${totalOversMax}.0`);
+                      }}
+                      className="p-4 bg-[#1a180e] border border-[#eab308]/40 rounded-xl mb-3 flex-row justify-between items-center"
+                    >
+                      <View className="flex-1 mr-2">
+                        <Text className="text-[#eab308] text-sm font-bold">Simulate Match Tied (Super Over)</Text>
+                        <Text className="text-[#888888] text-xs mt-0.5">Quickly jump to Super Over flow</Text>
+                      </View>
+                      <Ionicons name="flash" size={16} color="#eab308" />
+                    </TouchableOpacity>
+                  )}
+
+                  {/* Broadcast & OBS Overlay Card (Scorer Only) */}
+                  <View className="bg-[#181818] border border-[#262626] rounded-xl p-4 mb-3">
+                    <View className="flex-row items-center justify-between mb-2">
+                      <View className="flex-row items-center">
+                        <Feather name="radio" size={14} color="#23c55e" />
+                        <Text className="text-white text-xs font-bold uppercase tracking-wider ml-2">
+                          Broadcast & OBS Overlay
+                        </Text>
+                      </View>
+                      {Boolean(broadcastConfig.apiBaseUrl) && (
+                        <View
+                          className={`px-2 py-0.5 rounded-full flex-row items-center ${
+                            broadcastSync?.status === 'synced'
+                              ? 'bg-[#0c2317]'
+                              : broadcastSync?.status === 'retrying' || broadcastSync?.status === 'syncing'
+                              ? 'bg-[#2a1f0b]'
+                              : 'bg-[#222222]'
+                          }`}
+                        >
+                          <View
+                            className={`w-1.5 h-1.5 rounded-full mr-1 ${
+                              broadcastSync?.status === 'synced'
+                                ? 'bg-[#22c55e]'
+                                : broadcastSync?.status === 'retrying' || broadcastSync?.status === 'syncing'
+                                ? 'bg-[#f59e0b]'
+                                : 'bg-[#888888]'
+                            }`}
+                          />
+                          <Text
+                            className={`text-[9px] font-bold ${
+                              broadcastSync?.status === 'synced'
+                                ? 'text-[#22c55e]'
+                                : broadcastSync?.status === 'retrying' || broadcastSync?.status === 'syncing'
+                                ? 'text-[#f59e0b]'
+                                : 'text-[#888888]'
+                            }`}
+                          >
+                            {broadcastSync?.status === 'synced'
+                              ? 'OBS LIVE'
+                              : broadcastSync?.status === 'retrying' || broadcastSync?.status === 'syncing'
+                              ? 'RETRYING'
+                              : 'CONFIGURED'}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+
+                    <Text className="text-[#888888] text-[11px] mb-1.5">Broadcast Server URL</Text>
+                    <View className="flex-row items-center mb-3">
+                      <TextInput
+                        value={broadcastApiUrlInput}
+                        onChangeText={setBroadcastApiUrlInput}
+                        placeholder="http://192.168.1.5:4000"
+                        placeholderTextColor="#666666"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="url"
+                        className="flex-1 bg-[#101010] border border-[#2a2a2a] rounded-lg px-3 py-2 text-white text-xs mr-2"
+                      />
+                      <TouchableOpacity
+                        onPress={handleSaveBroadcastConfig}
+                        disabled={isSavingBroadcastConfig}
+                        className="bg-[#23c55e] px-3.5 py-2.5 rounded-lg items-center justify-center"
+                      >
+                        <Text className="text-black text-xs font-extrabold">
+                          {isSavingBroadcastConfig ? 'SAVING' : 'SAVE'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text className="text-[#888888] text-[11px] mb-1">OBS Browser Source URL</Text>
+                    {Boolean(generatedOverlayUrl) ? (
+                      <>
+                        <View className="bg-[#101010] border border-[#262626] rounded-lg px-3 py-2 mb-2.5">
+                          <Text selectable className="text-[#23c55e] text-xs font-medium">
+                            {generatedOverlayUrl}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => handleShareOverlayUrl(generatedOverlayUrl)}
+                          className="py-2.5 bg-[#222222] border border-[#333333] rounded-lg flex-row items-center justify-center"
+                        >
+                          <Feather name="share-2" size={13} color="#ffffff" />
+                          <Text className="text-white text-xs font-bold ml-2">
+                            Share / Copy OBS Overlay URL
+                          </Text>
+                        </TouchableOpacity>
+                      </>
+                    ) : (
+                      <Text className="text-[#666666] text-[11px] italic">
+                        Enter and save a Broadcast Server URL to generate your OBS Overlay link.
+                      </Text>
+                    )}
+                  </View>
+                </>
+              )}
+
+              {!isAuthorizedScorer && (
+                <View className="bg-[#181818] rounded-xl p-4 mb-3 border border-[#222222]">
+                  <Text className="text-white text-xs font-bold uppercase tracking-wider mb-2">Match Information</Text>
+                  <Text className="text-[#cccccc] text-xs mb-1">Venue: {matchParam?.venue || 'Local Stadium'}</Text>
+                  <Text className="text-[#cccccc] text-xs mb-1">Format: {matchParam?.format || 'T20'} • {totalOversMax} Overs</Text>
+                  <Text className="text-[#23c55e] text-xs font-semibold mt-1">🟢 Spectator Mode • Auto-updating</Text>
+                </View>
+              )}
               <TouchableOpacity
                 onPress={() => {
                   setShowSettingsModal(false);
-                  setCurrentScreen('END_INNINGS_REASON');
+                  navigation.navigate('MainTabs', { screen: 'Matches' });
                 }}
-                className="p-4 bg-[#181818] rounded-xl mb-3 flex-row justify-between items-center"
+                className="p-4 bg-[#181818] rounded-xl flex-row justify-between items-center"
               >
-                <Text className="text-white text-sm font-bold">Declare / Conclude Innings</Text>
-                <Feather name="chevron-right" size={16} color="#888" />
+                <Text className="text-[#ef4444] text-sm font-bold">Exit to Matches</Text>
+                <Feather name="log-out" size={16} color="#ef4444" />
               </TouchableOpacity>
-              {!isSuperOver && (
-                <TouchableOpacity
-                  onPress={() => {
-                    setShowSettingsModal(false);
-                    const tiedRuns = firstInningsSummary?.totalRuns || 150;
-                    handleMatchTied(tiedRuns, totalWickets, `${totalOversMax}.0`);
-                  }}
-                  className="p-4 bg-[#1a180e] border border-[#eab308]/40 rounded-xl mb-3 flex-row justify-between items-center"
-                >
-                  <View className="flex-1 mr-2">
-                    <Text className="text-[#eab308] text-sm font-bold">Simulate Match Tied (Super Over)</Text>
-                    <Text className="text-[#888888] text-xs mt-0.5">Quickly jump to Super Over flow</Text>
-                  </View>
-                  <Ionicons name="flash" size={16} color="#eab308" />
-                </TouchableOpacity>
-              )}
-            </>
-          )}
-
-          {!isAuthorizedScorer && (
-            <View className="bg-[#181818] rounded-xl p-4 mb-3 border border-[#222222]">
-              <Text className="text-white text-xs font-bold uppercase tracking-wider mb-2">Match Information</Text>
-              <Text className="text-[#cccccc] text-xs mb-1">Venue: {matchParam?.venue || 'Local Stadium'}</Text>
-              <Text className="text-[#cccccc] text-xs mb-1">Format: {matchParam?.format || 'T20'} • {totalOversMax} Overs</Text>
-              <Text className="text-[#23c55e] text-xs font-semibold mt-1">🟢 Spectator Mode • Auto-updating</Text>
-            </View>
-          )}
-          <TouchableOpacity
-            onPress={() => {
-              setShowSettingsModal(false);
-              navigation.navigate('MainTabs', { screen: 'Matches' });
-            }}
-            className="p-4 bg-[#181818] rounded-xl flex-row justify-between items-center"
-          >
-            <Text className="text-[#ef4444] text-sm font-bold">Exit to Matches</Text>
-            <Feather name="log-out" size={16} color="#ef4444" />
-          </TouchableOpacity>
+            </ScrollView>
+          </View>
         </View>
-      </View>
-    </Modal>
-  );
+      </Modal>
+    );
+  };
 
   const renderEditLastBallModal = () => (
     <Modal visible={showEditLastBallModal} transparent animationType="fade">
       <View className="flex-1 bg-black/75 justify-center items-center px-4">
         <View className="bg-[#121212] border border-[#222222] rounded-2xl p-5 w-full max-w-sm">
           <Text className="text-white text-base font-bold mb-1">Edit Last Delivery</Text>
-          <Text className="text-[#888888] text-xs mb-4">Select replacement value for last delivery</Text>
+          <Text className="text-[#888888] text-xs mb-4">
+            {historyStack.length === 0
+              ? 'No previous delivery to edit'
+              : 'Select replacement value for last delivery'}
+          </Text>
           <View className="flex-row flex-wrap justify-between mb-4">
             {['0', '1', '2', '3', '4', '6', 'Wd', 'Nb', 'b', 'lb', 'W'].map((val) => (
               <TouchableOpacity
                 key={val}
                 onPress={() => {
+                  if (!assertScorerPermission()) return;
+                  if (historyStack.length === 0) {
+                    setShowEditLastBallModal(false);
+                    Alert.alert('Cannot Edit', 'No previous delivery to edit');
+                    return;
+                  }
                   setShowEditLastBallModal(false);
-                  if (val === 'Wd') handleScoreWide(0);
-                  else if (val === 'Nb') handleScoreNoBallRuns(0);
-                  else if (val === 'b') handleScoreBye(1);
-                  else if (val === 'lb') handleScoreLegBye(1);
-                  else if (val === 'W') setCurrentScreen('WICKET_DISMISSAL');
-                  else handleScoreRuns(parseInt(val, 10));
+                  const restored = restorePreviousStateQuietly();
+                  if (!restored) return;
+                  if (val === 'W') {
+                    setCurrentScreen('WICKET_DISMISSAL');
+                  } else if (val === 'Wd') {
+                    setPendingEditDelivery({ type: 'WIDE', value: 0 });
+                  } else if (val === 'Nb') {
+                    setPendingEditDelivery({ type: 'NOBALL', value: 0 });
+                  } else if (val === 'b') {
+                    setPendingEditDelivery({ type: 'BYE', value: 1 });
+                  } else if (val === 'lb') {
+                    setPendingEditDelivery({ type: 'LEGBYE', value: 1 });
+                  } else {
+                    setPendingEditDelivery({ type: 'RUN', value: parseInt(val, 10) });
+                  }
                 }}
-                className="w-[18%] py-2.5 bg-[#181818] rounded-lg items-center border border-[#282828] mb-2"
+                className={`w-[18%] py-2.5 bg-[#181818] rounded-lg items-center border border-[#282828] mb-2 ${
+                  historyStack.length === 0 ? 'opacity-40' : ''
+                }`}
               >
                 <Text className="text-white text-xs font-bold">{val}</Text>
               </TouchableOpacity>
